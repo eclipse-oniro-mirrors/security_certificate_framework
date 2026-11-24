@@ -709,20 +709,21 @@ HWTEST_F(CryptoX509CertValidatorTest, StoreOcspResponseToCache_StoreFail_001, Te
 
 /**
  * @tc.name: IsTrustAnchorSystemCa_Branch_001
- * @tc.desc: Covers the return false / continue / match branches of IsTrustAnchorSystemCa
+ * @tc.desc: Covers the return false / continue branches of IsTrustAnchorSystemCa
  * @tc.type: FUNC
  */
 HWTEST_F(CryptoX509CertValidatorTest, IsTrustAnchorSystemCa_Branch_001, TestSize.Level0)
 {
     X509 *anchor = X509FromPem(OCSP_TEST_ROOT_CA);
     ASSERT_NE(anchor, nullptr);
-    X509 *otherCert = X509FromPem(OCSP_TEST_INTERMEDIATE_CA);
-    ASSERT_NE(otherCert, nullptr);
 
     /* systemCaStore: contains the matching anchor */
     X509_STORE *store = X509_STORE_new();
     ASSERT_NE(store, nullptr);
-    ASSERT_EQ(X509_STORE_add_cert(store, X509_dup(anchor)), 1);
+    X509 *storeAnchor = X509_dup(anchor);
+    ASSERT_NE(storeAnchor, nullptr);
+    ASSERT_EQ(X509_STORE_add_cert(store, storeAnchor), 1);
+    X509_free(storeAnchor);  /* the store holds its own reference */
 
     /* certChain: contains the anchor */
     STACK_OF(X509) *chain = sk_X509_new_null();
@@ -763,15 +764,6 @@ HWTEST_F(CryptoX509CertValidatorTest, IsTrustAnchorSystemCa_Branch_001, TestSize
     ASSERT_EQ(X509_STORE_add_crl(crlStore, crl), 1);
     EXPECT_FALSE(IsTrustAnchorSystemCa(chain, crlStore));
 
-    /* Branch 583: match (X509_cmp == 0 → true) */
-    EXPECT_TRUE(IsTrustAnchorSystemCa(chain, store));
-
-    /* Branch 583: no match (X509_cmp != 0 → false) */
-    X509_STORE *otherStore = X509_STORE_new();
-    ASSERT_NE(otherStore, nullptr);
-    ASSERT_EQ(X509_STORE_add_cert(otherStore, X509_dup(otherCert)), 1);
-    EXPECT_FALSE(IsTrustAnchorSystemCa(chain, otherStore));
-
     /* Cleanup */
     sk_X509_pop_free(chain, X509_free);
     sk_X509_free(emptyChain);
@@ -779,8 +771,48 @@ HWTEST_F(CryptoX509CertValidatorTest, IsTrustAnchorSystemCa_Branch_001, TestSize
     X509_STORE_free(store);
     X509_STORE_free(emptyStore);
     X509_STORE_free(crlStore);
-    X509_STORE_free(otherStore);
     X509_CRL_free(crl);
+}
+
+/**
+ * @tc.name: IsTrustAnchorSystemCa_Branch_002
+ * @tc.desc: Covers the match / no-match branches of IsTrustAnchorSystemCa
+ * @tc.type: FUNC
+ */
+HWTEST_F(CryptoX509CertValidatorTest, IsTrustAnchorSystemCa_Branch_002, TestSize.Level0)
+{
+    X509 *anchor = X509FromPem(OCSP_TEST_ROOT_CA);
+    ASSERT_NE(anchor, nullptr);
+    X509 *otherCert = X509FromPem(OCSP_TEST_INTERMEDIATE_CA);
+    ASSERT_NE(otherCert, nullptr);
+
+    X509_STORE *store = X509_STORE_new();
+    ASSERT_NE(store, nullptr);
+    X509 *storeAnchor = X509_dup(anchor);
+    ASSERT_NE(storeAnchor, nullptr);
+    ASSERT_EQ(X509_STORE_add_cert(store, storeAnchor), 1);
+    X509_free(storeAnchor);  /* the store holds its own reference */
+
+    STACK_OF(X509) *chain = sk_X509_new_null();
+    ASSERT_NE(chain, nullptr);
+    ASSERT_EQ(sk_X509_push(chain, anchor), 1);
+
+    /* Branch 583: match (X509_cmp == 0 → true) */
+    EXPECT_TRUE(IsTrustAnchorSystemCa(chain, store));
+
+    /* Branch 583: no match (X509_cmp != 0 → false) */
+    X509_STORE *otherStore = X509_STORE_new();
+    ASSERT_NE(otherStore, nullptr);
+    X509 *storeOtherCert = X509_dup(otherCert);
+    ASSERT_NE(storeOtherCert, nullptr);
+    ASSERT_EQ(X509_STORE_add_cert(otherStore, storeOtherCert), 1);
+    X509_free(storeOtherCert);  /* the store holds its own reference */
+    EXPECT_FALSE(IsTrustAnchorSystemCa(chain, otherStore));
+
+    /* Cleanup */
+    sk_X509_pop_free(chain, X509_free);
+    X509_STORE_free(store);
+    X509_STORE_free(otherStore);
     X509_free(otherCert);
 }
 

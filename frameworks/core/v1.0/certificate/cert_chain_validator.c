@@ -204,9 +204,13 @@ void HcfFreeCertVerifyResult(HcfCertVerifyResult *result)
     if (result->error != NULL) {
         CfFree(result->error->errorMsg);
         result->error->errorMsg = NULL;
-        /* revocationInfo->cert is a reference to an object in the certs array, not freed here */
-        CfFree(result->error->revocationInfo);
-        result->error->revocationInfo = NULL;
+        if (result->error->revocationInfo != NULL) {
+            /* CopyVerifyErrorMsg creates an independent certificate object for the revoked cert. */
+            CfObjDestroy(result->error->revocationInfo->cert);
+            result->error->revocationInfo->cert = NULL;
+            CfFree(result->error->revocationInfo);
+            result->error->revocationInfo = NULL;
+        }
         CfFree(result->error);
         result->error = NULL;
     }

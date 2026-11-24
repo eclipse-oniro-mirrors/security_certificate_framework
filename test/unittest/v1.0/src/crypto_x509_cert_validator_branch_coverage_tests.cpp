@@ -55,6 +55,7 @@ HWTEST_F(CryptoX509CertValidatorTest, ValidateX509Cert_BranchCoverage_001, TestS
     EXPECT_EQ(res, CF_ERR_PARAMETER_CHECK);
 
     FreeValidatorParams(params);
+    FreeVerifyCertResult(result);
 }
 
 /**
@@ -87,8 +88,8 @@ HWTEST_F(CryptoX509CertValidatorTest, ValidateX509Cert_BranchCoverage_002, TestS
 
     EXPECT_EQ(res, CF_ERR_PARAMETER_CHECK);
 
-    CfFree(result.certs.data);
     FreeValidatorParams(params);
+    FreeVerifyCertResult(result);
 }
 
 /**
@@ -246,6 +247,7 @@ HWTEST_F(CryptoX509CertValidatorTest, ValidateX509Cert_BranchCoverage_005, TestS
     /* Only destroy cert, not rootCert/intermediateCert as they're owned by params */
     CfObjDestroy(cert);
     FreeValidatorParams(params);
+    FreeVerifyCertResult(result);
 }
 
 /**
@@ -357,6 +359,7 @@ HWTEST_F(CryptoX509CertValidatorTest, ValidateX509Cert_BranchCoverage_007, TestS
     /* Only destroy cert, not intermediateCert/rootCert as they're owned by params */
     CfObjDestroy(cert);
     FreeValidatorParams(params);
+    FreeVerifyCertResult(result);
 }
 
 /**
@@ -426,6 +429,7 @@ HWTEST_F(CryptoX509CertValidatorTest, ValidateX509Cert_BranchCoverage_008, TestS
     /* Only destroy cert, not intermediateCert/rootCert as they're owned by params */
     CfObjDestroy(cert);
     FreeValidatorParams(params);
+    FreeVerifyCertResult(result);
 }
 
 /* ============== Local OCSP Test Cases ============== */

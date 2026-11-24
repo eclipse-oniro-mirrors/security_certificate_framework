@@ -58,6 +58,7 @@ HWTEST_F(CryptoX509CertValidatorTest, ValidateX509Cert_001, TestSize.Level0)
     res = g_validator->validateX509Cert(g_validator, cert, &params, nullptr);
     EXPECT_EQ(res, CF_ERR_PARAMETER_CHECK);
     CfObjDestroy(cert);
+    FreeVerifyCertResult(result);
 }
 
 /**
@@ -81,6 +82,7 @@ HWTEST_F(CryptoX509CertValidatorTest, ValidateX509Cert_002, TestSize.Level0)
     CfResult res = g_validator->validateX509Cert(g_validator, cert, &params, &result);
     EXPECT_EQ(res, CF_ERR_PARAMETER_CHECK);
     CfObjDestroy(cert);
+    FreeVerifyCertResult(result);
 }
 
 /**
@@ -108,6 +110,7 @@ HWTEST_F(CryptoX509CertValidatorTest, ValidateX509Cert_002_1, TestSize.Level0)
     EXPECT_EQ(res, CF_ERR_PARAMETER_CHECK);
     CfObjDestroy(cert);
     FreeValidatorParams(params);
+    FreeVerifyCertResult(result);
 }
 
 /**
@@ -125,6 +128,7 @@ HWTEST_F(CryptoX509CertValidatorTest, ValidateX509Cert_002_2, TestSize.Level0)
     CfResult res = g_validator->validateX509Cert(g_validator, cert, &params, &result);
     EXPECT_EQ(res, CF_ERR_PARAMETER_CHECK);
     CfObjDestroy(cert);
+    FreeVerifyCertResult(result);
 }
 
 /**
@@ -167,6 +171,7 @@ HWTEST_F(CryptoX509CertValidatorTest, ValidateX509Cert_003, TestSize.Level0)
     CfObjDestroy(cert);
     /* trustCert is transferred to params, no need to destroy separately */
     FreeValidatorParams(params);
+    FreeVerifyCertResult(result);
 }
 
 /**
@@ -219,6 +224,7 @@ HWTEST_F(CryptoX509CertValidatorTest, ValidateX509Cert_004, TestSize.Level0)
 
     CfObjDestroy(endEntityCert);
     FreeValidatorParams(params);
+    FreeVerifyCertResult(result);
 }
 
 /**
@@ -261,6 +267,7 @@ HWTEST_F(CryptoX509CertValidatorTest, ValidateX509Cert_005, TestSize.Level0)
 
     CfObjDestroy(intermediateCaCert);
     FreeValidatorParams(params);
+    FreeVerifyCertResult(result);
 }
 
 /**
@@ -305,6 +312,7 @@ HWTEST_F(CryptoX509CertValidatorTest, ValidateX509Cert_005_1, TestSize.Level0)
 
     CfObjDestroy(intermediateCaCert);
     FreeValidatorParams(params);
+    FreeVerifyCertResult(result);
 }
 
 /**
@@ -345,6 +353,7 @@ HWTEST_F(CryptoX509CertValidatorTest, ValidateX509Cert_006, TestSize.Level0)
 
     CfObjDestroy(cert);
     FreeValidatorParams(params);
+    FreeVerifyCertResult(result);
 }
 
 /**
@@ -388,6 +397,7 @@ HWTEST_F(CryptoX509CertValidatorTest, ValidateX509Cert_007, TestSize.Level0)
 
     CfObjDestroy(cert);
     FreeValidatorParams(params);
+    FreeVerifyCertResult(result);
 }
 
 /**
@@ -433,6 +443,7 @@ HWTEST_F(CryptoX509CertValidatorTest, ValidateX509Cert_008, TestSize.Level0)
 
     CfObjDestroy(cert);
     FreeValidatorParams(params);
+    FreeVerifyCertResult(result);
 }
 
 /**
@@ -475,6 +486,7 @@ HWTEST_F(CryptoX509CertValidatorTest, ValidateX509Cert_009, TestSize.Level0)
 
     CfObjDestroy(cert);
     FreeValidatorParams(params);
+    FreeVerifyCertResult(result);
 }
 
 /**
@@ -522,6 +534,7 @@ HWTEST_F(CryptoX509CertValidatorTest, ValidateX509Cert_012, TestSize.Level0)
     }
     CfObjDestroy(cert);
     FreeValidatorParams(params);
+    FreeVerifyCertResult(result);
 }
 
 /**
@@ -567,6 +580,7 @@ HWTEST_F(CryptoX509CertValidatorTest, ValidateX509Cert_013, TestSize.Level0)
 
     CfObjDestroy(cert);
     FreeValidatorParams(params);
+    FreeVerifyCertResult(result);
 }
 
 /**
@@ -611,6 +625,7 @@ HWTEST_F(CryptoX509CertValidatorTest, ValidateX509Cert_015, TestSize.Level0)
 
     CfObjDestroy(cert);
     FreeValidatorParams(params);
+    FreeVerifyCertResult(result);
 }
 
 /**
@@ -650,6 +665,7 @@ HWTEST_F(CryptoX509CertValidatorTest, ValidateX509Cert_016, TestSize.Level0)
 
     CfObjDestroy(cert);
     FreeValidatorParams(params);
+    FreeVerifyCertResult(result);
 }
 
 /**
@@ -703,6 +719,7 @@ HWTEST_F(CryptoX509CertValidatorTest, ValidateX509Cert_019, TestSize.Level0)
 
     CfObjDestroy(cert);
     FreeValidatorParams(params);
+    FreeVerifyCertResult(result);
 }
 
 /**
@@ -730,6 +747,7 @@ HWTEST_F(CryptoX509CertValidatorTest, ValidateX509Cert_020, TestSize.Level0)
     EXPECT_EQ(res, CF_ERR_PARAMETER_CHECK);
 
     CfObjDestroy(cert);
+    FreeVerifyCertResult(result);
 }
 
 /**
@@ -761,6 +779,7 @@ HWTEST_F(CryptoX509CertValidatorTest, ValidateX509Cert_021, TestSize.Level0)
     EXPECT_EQ(res, CF_ERR_PARAMETER_CHECK);
     CfObjDestroy(cert);
     FreeValidatorParams(params);
+    FreeVerifyCertResult(result);
 }
 
 /**
@@ -794,6 +813,7 @@ HWTEST_F(CryptoX509CertValidatorTest, ValidateX509Cert_021_1, TestSize.Level0)
     EXPECT_EQ(res, CF_ERR_PARAMETER_CHECK);
     CfObjDestroy(cert);
     FreeValidatorParams(params);
+    FreeVerifyCertResult(result);
 }
 
 /**
@@ -825,6 +845,7 @@ HWTEST_F(CryptoX509CertValidatorTest, ValidateX509Cert_021_2, TestSize.Level0)
     EXPECT_EQ(res, CF_ERR_PARAMETER_CHECK);
     CfObjDestroy(cert);
     FreeValidatorParams(params);
+    FreeVerifyCertResult(result);
 }
 
 /**
@@ -867,6 +888,7 @@ HWTEST_F(CryptoX509CertValidatorTest, ValidateX509Cert_022, TestSize.Level0)
 
     CfObjDestroy(cert);
     FreeValidatorParams(params);
+    FreeVerifyCertResult(result);
 }
 
 /**
@@ -908,6 +930,7 @@ HWTEST_F(CryptoX509CertValidatorTest, ValidateX509Cert_023, TestSize.Level0)
 
     CfObjDestroy(cert);
     FreeValidatorParams(params);
+    FreeVerifyCertResult(result);
 }
 
 /**
@@ -952,6 +975,7 @@ HWTEST_F(CryptoX509CertValidatorTest, ValidateX509Cert_024, TestSize.Level0)
 
     CfObjDestroy(cert);
     FreeValidatorParams(params);
+    FreeVerifyCertResult(result);
 }
 
 /**
@@ -996,6 +1020,7 @@ HWTEST_F(CryptoX509CertValidatorTest, ValidateX509Cert_025, TestSize.Level0)
 
     CfObjDestroy(cert);
     FreeValidatorParams(params);
+    FreeVerifyCertResult(result);
 }
 
 /**
@@ -1047,6 +1072,7 @@ HWTEST_F(CryptoX509CertValidatorTest, ValidateX509Cert_026, TestSize.Level0)
 
     CfObjDestroy(cert);
     FreeValidatorParams(params);
+    FreeVerifyCertResult(result);
 }
 
 /**
@@ -1082,6 +1108,7 @@ HWTEST_F(CryptoX509CertValidatorTest, ValidateX509Cert_027, TestSize.Level0)
     EXPECT_EQ(res, CF_ERR_PARAMETER_CHECK);
     CfObjDestroy(cert);
     FreeValidatorParams(params);
+    FreeVerifyCertResult(result);
 }
 
 /**
@@ -1114,6 +1141,7 @@ HWTEST_F(CryptoX509CertValidatorTest, ValidateX509Cert_027_1, TestSize.Level0)
     EXPECT_EQ(res, CF_ERR_PARAMETER_CHECK);
     CfObjDestroy(cert);
     FreeValidatorParams(params);
+    FreeVerifyCertResult(result);
 }
 
 /**
@@ -1149,6 +1177,7 @@ HWTEST_F(CryptoX509CertValidatorTest, ValidateX509Cert_027_2, TestSize.Level0)
     EXPECT_EQ(res, CF_ERR_PARAMETER_CHECK);
     CfObjDestroy(cert);
     FreeValidatorParams(params);
+    FreeVerifyCertResult(result);
 }
 
 /**
@@ -1186,6 +1215,7 @@ HWTEST_F(CryptoX509CertValidatorTest, ValidateX509Cert_027_3, TestSize.Level0)
     EXPECT_EQ(res, CF_ERR_PARAMETER_CHECK);
     CfObjDestroy(cert);
     FreeValidatorParams(params);
+    FreeVerifyCertResult(result);
 }
 
 HWTEST_F(CryptoX509CertValidatorTest, ValidateX509Cert_028, TestSize.Level0)
@@ -1235,6 +1265,7 @@ HWTEST_F(CryptoX509CertValidatorTest, ValidateX509Cert_028, TestSize.Level0)
 
     CfObjDestroy(cert);
     FreeValidatorParams(params);
+    FreeVerifyCertResult(result);
 }
 
 /**
@@ -1276,6 +1307,7 @@ HWTEST_F(CryptoX509CertValidatorTest, ValidateX509Cert_SM2_001, TestSize.Level0)
     EXPECT_EQ(res, CF_ERR_CERT_SIGNATURE_FAILURE);
     CfObjDestroy(signCert);
     FreeValidatorParams(params);
+    FreeVerifyCertResult(result);
 }
 
 /**
@@ -1325,6 +1357,7 @@ HWTEST_F(CryptoX509CertValidatorTest, ValidateX509Cert_SM2_002, TestSize.Level0)
 
     CfObjDestroy(signCert);
     FreeValidatorParams(params);
+    FreeVerifyCertResult(result);
 }
 
 /**
@@ -1378,6 +1411,7 @@ HWTEST_F(CryptoX509CertValidatorTest, ValidateX509Cert_SM2_003, TestSize.Level0)
     EXPECT_EQ(res, CF_ERR_PARAMETER_CHECK);
     CfObjDestroy(signCert);
     FreeValidatorParams(params);
+    FreeVerifyCertResult(result);
 }
 
 /**
@@ -1424,6 +1458,7 @@ HWTEST_F(CryptoX509CertValidatorTest, ValidateX509Cert_SM2_004, TestSize.Level0)
 
     CfObjDestroy(signCert);
     FreeValidatorParams(params);
+    FreeVerifyCertResult(result);
 }
 
 /**
@@ -1468,6 +1503,7 @@ HWTEST_F(CryptoX509CertValidatorTest, ValidateX509Cert_SM2_005, TestSize.Level0)
 
     CfObjDestroy(signCert);
     FreeValidatorParams(params);
+    FreeVerifyCertResult(result);
 }
 
 /**
@@ -1516,6 +1552,6 @@ HWTEST_F(CryptoX509CertValidatorTest, ValidateX509Cert_SM2_006, TestSize.Level0)
 
     CfObjDestroy(signCert);
     FreeValidatorParams(params);
+    FreeVerifyCertResult(result);
 }
-
 }
