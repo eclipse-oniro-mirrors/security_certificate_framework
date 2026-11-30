@@ -86,6 +86,7 @@ HWTEST_F(CryptoX509CertValidatorTest, ValidateX509Cert_TrustCertPath_InvalidPath
 
     CfObjDestroy(cert);
     FreeValidatorParams(params);
+    FreeVerifyCertResult(result);
     g_mockTrustCertPathLoadFail = 0;
 }
 
@@ -116,6 +117,7 @@ HWTEST_F(CryptoX509CertValidatorTest, ValidateX509Cert_TrustCertPath_Success_001
 
     CfObjDestroy(cert);
     FreeValidatorParams(params);
+    FreeVerifyCertResult(result);
     g_mockTrustCertPathLoadSuccess = 0;
 }
 
@@ -142,6 +144,7 @@ HWTEST_F(CryptoX509CertValidatorTest, ValidateX509Cert_SslMode_SetPurposeFail_00
 
     CfObjDestroy(cert);
     FreeValidatorParams(params);
+    FreeVerifyCertResult(result);
     g_mockX509VerifyParamSetPurposeFail = 0;
 }
 
@@ -167,6 +170,7 @@ HWTEST_F(CryptoX509CertValidatorTest, ValidateX509Cert_IpAddresses_Mismatch_001,
 
     CfObjDestroy(cert);
     FreeValidatorParams(params);
+    FreeVerifyCertResult(result);
 }
 
 /**
@@ -197,6 +201,7 @@ HWTEST_F(CryptoX509CertValidatorTest, ValidateX509Cert_IpAddresses_Match_001, Te
 
     CfObjDestroy(cert);
     FreeValidatorParams(params);
+    FreeVerifyCertResult(result);
     g_mockX509CheckIpAsc = 0;
 }
 
@@ -227,6 +232,7 @@ HWTEST_F(CryptoX509CertValidatorTest, ValidateX509Cert_ExtendedKeyUsage_Match_00
 
     CfObjDestroy(cert);
     FreeValidatorParams(params);
+    FreeVerifyCertResult(result);
 }
 
 /**
@@ -254,6 +260,7 @@ HWTEST_F(CryptoX509CertValidatorTest, ValidateX509Cert_ExtendedKeyUsage_Mismatch
 
     CfObjDestroy(cert);
     FreeValidatorParams(params);
+    FreeVerifyCertResult(result);
 }
 
 /**
@@ -284,6 +291,7 @@ HWTEST_F(CryptoX509CertValidatorTest, ValidateX509Cert_ExtendedKeyUsage_NoExt_00
 
     CfObjDestroy(cert);
     FreeValidatorParams(params);
+    FreeVerifyCertResult(result);
     g_mockX509GetExtD2iNull = 0;
 }
 
@@ -311,6 +319,7 @@ HWTEST_F(CryptoX509CertValidatorTest, ValidateX509Cert_ExtendedKeyUsage_InvalidT
 
     CfObjDestroy(cert);
     FreeValidatorParams(params);
+    FreeVerifyCertResult(result);
 }
 
 /**
@@ -337,6 +346,7 @@ HWTEST_F(CryptoX509CertValidatorTest, ValidateX509Cert_SslMode_Server_001, TestS
 
     CfObjDestroy(cert);
     FreeValidatorParams(params);
+    FreeVerifyCertResult(result);
 }
 
 /**
@@ -360,6 +370,7 @@ HWTEST_F(CryptoX509CertValidatorTest, ValidateX509Cert_SslMode_Client_Mismatch_0
 
     CfObjDestroy(cert);
     FreeValidatorParams(params);
+    FreeVerifyCertResult(result);
 }
 
 /**
@@ -383,6 +394,7 @@ HWTEST_F(CryptoX509CertValidatorTest, ValidateX509Cert_NoTrustSource_001, TestSi
 
     CfObjDestroy(cert);
     FreeValidatorParams(params);
+    FreeVerifyCertResult(result);
 }
 
 /**
@@ -410,6 +422,7 @@ HWTEST_F(CryptoX509CertValidatorTest, ValidateX509Cert_NoTrustSource_NullData_00
 
     CfObjDestroy(cert);
     FreeValidatorParams(params);
+    FreeVerifyCertResult(result);
 }
 
 /**
@@ -435,6 +448,7 @@ HWTEST_F(CryptoX509CertValidatorTest, ValidateX509Cert_NoTrustSource_TrustCertPa
 
     CfObjDestroy(cert);
     FreeValidatorParams(params);
+    FreeVerifyCertResult(result);
 }
 
 
@@ -459,6 +473,7 @@ HWTEST_F(CryptoX509CertValidatorTest, ValidateX509Cert_TrustCertPath_CountExceed
 
     CfObjDestroy(cert);
     FreeValidatorParams(params);
+    FreeVerifyCertResult(result);
 }
 
 /**
@@ -485,6 +500,7 @@ HWTEST_F(CryptoX509CertValidatorTest, ValidateX509Cert_TrustCertPath_Null_001, T
 
     CfObjDestroy(cert);
     FreeValidatorParams(params);
+    FreeVerifyCertResult(result);
 }
 
 /**
@@ -509,6 +525,7 @@ HWTEST_F(CryptoX509CertValidatorTest, ValidateX509Cert_TrustCertPath_TooLong_001
 
     CfObjDestroy(cert);
     FreeValidatorParams(params);
+    FreeVerifyCertResult(result);
 }
 
 /**
@@ -532,6 +549,7 @@ HWTEST_F(CryptoX509CertValidatorTest, ValidateX509Cert_IpAddresses_CountExceed_0
 
     CfObjDestroy(cert);
     FreeValidatorParams(params);
+    FreeVerifyCertResult(result);
 }
 
 /**
@@ -558,6 +576,7 @@ HWTEST_F(CryptoX509CertValidatorTest, ValidateX509Cert_IpAddresses_Null_001, Tes
 
     CfObjDestroy(cert);
     FreeValidatorParams(params);
+    FreeVerifyCertResult(result);
 }
 
 /**
@@ -582,6 +601,7 @@ HWTEST_F(CryptoX509CertValidatorTest, ValidateX509Cert_IpAddresses_TooLong_001, 
 
     CfObjDestroy(cert);
     FreeValidatorParams(params);
+    FreeVerifyCertResult(result);
 }
 
 /**
@@ -605,6 +625,7 @@ HWTEST_F(CryptoX509CertValidatorTest, ValidateX509Cert_ExtendedKeyUsage_CountExc
 
     CfObjDestroy(cert);
     FreeValidatorParams(params);
+    FreeVerifyCertResult(result);
 }
 
 /**
@@ -628,6 +649,7 @@ HWTEST_F(CryptoX509CertValidatorTest, ValidateX509Cert_SslMode_OutOfRange_001, T
 
     CfObjDestroy(cert);
     FreeValidatorParams(params);
+    FreeVerifyCertResult(result);
 }
 
 /**
@@ -656,6 +678,7 @@ HWTEST_F(CryptoX509CertValidatorTest, ValidateX509Cert_TrustSource_TrustCertPath
 
     CfObjDestroy(cert);
     FreeValidatorParams(params);
+    FreeVerifyCertResult(result);
     g_mockTrustCertPathLoadFail = 0;
 }
 
@@ -681,6 +704,7 @@ HWTEST_F(CryptoX509CertValidatorTest, ValidateX509Cert_SslMode_BelowRange_001, T
 
     CfObjDestroy(cert);
     FreeValidatorParams(params);
+    FreeVerifyCertResult(result);
 }
 
 /**
@@ -708,6 +732,7 @@ HWTEST_F(CryptoX509CertValidatorTest, ConstructTrustedStore_TrustCertPathLoadFai
 
     CfObjDestroy(cert);
     FreeValidatorParams(params);
+    FreeVerifyCertResult(result);
     g_mockTrustCertPathLoadFail = 0;
 }
 
@@ -737,6 +762,7 @@ HWTEST_F(CryptoX509CertValidatorTest, ValidateX509Cert_TrustSource_FullChainTrus
 
     CfObjDestroy(cert);
     FreeValidatorParams(params);
+    FreeVerifyCertResult(result);
     g_mockTrustCertPathLoadFail = 0;
 }
 
@@ -769,4 +795,5 @@ HWTEST_F(CryptoX509CertValidatorTest, SetSslPurposeIfNeeded_Get0ParamNull_001, T
 
     CfObjDestroy(cert);
     FreeValidatorParams(params);
+    FreeVerifyCertResult(result);
 }

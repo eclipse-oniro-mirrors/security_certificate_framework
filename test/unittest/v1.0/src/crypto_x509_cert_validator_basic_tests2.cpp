@@ -363,6 +363,7 @@ HWTEST_F(CryptoX509CertValidatorTest, ValidateX509Cert_basic_ignore_error_invali
     CfObjDestroy(cert);
     CfObjDestroy(issuer);
     CfObjDestroy(root);
+    FreeVerifyCertResult(result);
 }
 
 }
