@@ -27,6 +27,7 @@
 #include "cf_result.h"
 #include "hm_cert_revocation.h"
 #include "revocation_cache.h"
+#include "revocation_check.h"
 #include "securec.h"
 #include "x509_certificate.h"
 
@@ -1668,4 +1669,134 @@ HWTEST_F(RevocationTest, CfgFileSizeLimitRejectOver4Mb, testing::ext::TestSize.L
     EXPECT_EQ(ret, CF_SUCCESS);
     EXPECT_EQ(blockedIndex, -1);
     DestroyCert(cert);
+}
+
+/* Parse the certificate to X509 and rewrite its AKI extension. When
+ * addMalformed is true a syntactically invalid AKI is added (decode failure);
+ * otherwise the AKI extension is only removed (no-AKI skip case). */
+static X509 *CreateX509WithAkiExt(const char *pem, bool addMalformed)
+{
+    HcfX509Certificate *cert = CreateCertFromPem(pem);
+    if (cert == nullptr) {
+        return nullptr;
+    }
+    CfEncodingBlob encoded = { 0 };
+    if (cert->base.getEncoded((HcfCertificate *)cert, &encoded) != CF_SUCCESS) {
+        DestroyCert(cert);
+        return nullptr;
+    }
+    const uint8_t *p = encoded.data;
+    X509 *x509 = d2i_X509(nullptr, &p, (long)encoded.len);
+    CfFree(encoded.data);
+    DestroyCert(cert);
+    if (x509 == nullptr) {
+        return nullptr;
+    }
+    int idx;
+    while ((idx = X509_get_ext_by_NID(x509, NID_authority_key_identifier, -1)) >= 0) {
+        X509_EXTENSION *old = X509_delete_ext(x509, idx);
+        X509_EXTENSION_free(old);
+    }
+    if (!addMalformed) {
+        return x509;
+    }
+    const unsigned char badDer[] = { 0x30, 0x05, 0x02, 0x01 };
+    ASN1_OCTET_STRING *value = ASN1_OCTET_STRING_new();
+    if (value == nullptr) {
+        X509_free(x509);
+        return nullptr;
+    }
+    if (ASN1_OCTET_STRING_set(value, badDer, static_cast<int>(sizeof(badDer))) != 1) {
+        ASN1_OCTET_STRING_free(value);
+        X509_free(x509);
+        return nullptr;
+    }
+    X509_EXTENSION *ext = X509_EXTENSION_create_by_NID(nullptr, NID_authority_key_identifier, 0, value);
+    ASN1_OCTET_STRING_free(value);
+    if (ext == nullptr) {
+        X509_free(x509);
+        return nullptr;
+    }
+    if (X509_add_ext(x509, ext, -1) != 1) {
+        X509_EXTENSION_free(ext);
+        X509_free(x509);
+        return nullptr;
+    }
+    X509_EXTENSION_free(ext);
+    return x509;
+}
+
+/* A present but undecodable AKI extension must fail closed when a type-2 rule
+ * is configured, instead of being treated as "not revoked". */
+HWTEST_F(RevocationTest, MalformedAkiFailsClosed, testing::ext::TestSize.Level0)
+{
+    ASSERT_TRUE(WriteCfgFileChecked("certRevocationPolicy_cloud.cfg",
+        "2,0000000000000000000000000000000000000000,-20990101\n"));
+    X509 *x509 = CreateX509WithAkiExt(TEST_REVOC_LEAF_PEM, true);
+    ASSERT_NE(x509, nullptr);
+    int32_t blockedIndex = -1;
+    CfResult ret = RevocationCheckX509(&x509, 1, &blockedIndex);
+    EXPECT_EQ(ret, CF_ERR_CRYPTO_OPERATION);
+    EXPECT_EQ(blockedIndex, -1);
+    X509_free(x509);
+}
+
+/* A missing AKI extension is a documented limitation and must still be skipped. */
+HWTEST_F(RevocationTest, MissingAkiSkipsType2, testing::ext::TestSize.Level0)
+{
+    ASSERT_TRUE(WriteCfgFileChecked("certRevocationPolicy_cloud.cfg",
+        "2,0000000000000000000000000000000000000000,-20990101\n"));
+    X509 *x509 = CreateX509WithAkiExt(TEST_REVOC_LEAF_PEM, false);
+    ASSERT_NE(x509, nullptr);
+    int32_t blockedIndex = -1;
+    CfResult ret = RevocationCheckX509(&x509, 1, &blockedIndex);
+    EXPECT_EQ(ret, CF_SUCCESS);
+    EXPECT_EQ(blockedIndex, -1);
+    X509_free(x509);
+}
+
+/* Replace notBefore with a raw 11-byte UTCTime (no seconds), which the
+ * revocation time-range check cannot parse. */
+static X509 *CreateX509WithRawNotBefore(const char *pem)
+{
+    HcfX509Certificate *cert = CreateCertFromPem(pem);
+    if (cert == nullptr) {
+        return nullptr;
+    }
+    CfEncodingBlob encoded = { 0 };
+    if (cert->base.getEncoded((HcfCertificate *)cert, &encoded) != CF_SUCCESS) {
+        DestroyCert(cert);
+        return nullptr;
+    }
+    const uint8_t *p = encoded.data;
+    X509 *x509 = d2i_X509(nullptr, &p, (long)encoded.len);
+    CfFree(encoded.data);
+    DestroyCert(cert);
+    if (x509 == nullptr) {
+        return nullptr;
+    }
+    ASN1_TIME *notBefore = X509_getm_notBefore(x509);
+    const char rawNotBefore[] = "2601011200Z";  /* YYMMDDHHMMZ: 11 bytes, no seconds */
+    if (notBefore == nullptr ||
+        ASN1_STRING_set((ASN1_STRING *)notBefore, rawNotBefore,
+            static_cast<int>(sizeof(rawNotBefore) - 1)) != 1) {
+        X509_free(x509);
+        return nullptr;
+    }
+    return x509;
+}
+
+/* An unsupported notBefore format is a certificate processing failure and must
+ * fail closed when a type-2 rule is configured. */
+HWTEST_F(RevocationTest, UnsupportedNotBeforeFailsClosed, testing::ext::TestSize.Level0)
+{
+    ASSERT_TRUE(WriteCfgFileChecked("certRevocationPolicy_cloud.cfg",
+        "2,0000000000000000000000000000000000000000,-20990101\n"));
+    X509 *x509 = CreateX509WithRawNotBefore(TEST_REVOC_LEAF_PEM);
+    ASSERT_NE(x509, nullptr);
+    int32_t blockedIndex = -1;
+    CfResult ret = RevocationCheckX509(&x509, 1, &blockedIndex);
+    EXPECT_EQ(ret, CF_ERR_CRYPTO_OPERATION);
+    EXPECT_EQ(blockedIndex, -1);
+    X509_free(x509);
 }

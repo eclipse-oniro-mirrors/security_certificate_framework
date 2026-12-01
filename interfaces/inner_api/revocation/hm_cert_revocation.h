@@ -39,14 +39,18 @@ extern "C" {
  *         files missing or unreadable, treated as empty rules);
  *         CF_ERR_CERT_REVOKED(-30015) if any certificate is revoked;
  *         CF_ERR_PARAMETER_CHECK(-20005) if certs is NULL, or data is NULL while count > 0;
- *         CF_ERR_MALLOC(-20001) if memory allocation fails.
+ *         CF_ERR_MALLOC(-20001) if memory allocation fails;
+ *         CF_ERR_CRYPTO_OPERATION(-30001) if an internal per-certificate
+ *         processing step required by the policy fails (e.g. SPKI encoding
+ *         failure, malformed AKI extension, notBefore parse failure, or
+ *         certificate DER conversion failure); such failures are fail-closed.
  *
- * @note Per-certificate fail-open: a certificate is treated as NOT revoked
- *       (skipped) when it cannot be matched, including: missing AKI
- *       keyIdentifier, AKI keyIdentifier length != 20 bytes, unsupported
- *       notBefore format (e.g. 11-byte UTCTime without seconds), or
- *       unparseable certificate DER. Policy-level unavailability is fail-open
- *       (treated as empty rules) and returns CF_SUCCESS.
+ * @note Per-certificate fail-open is limited to structural cases where the
+ *       policy type does not apply: missing AKI keyIdentifier or AKI
+ *       keyIdentifier length != 20 bytes. Certificate processing failures
+ *       (including unsupported notBefore formats and unparseable DER) are
+ *       fail-closed as described above. Policy-level unavailability is
+ *       fail-open (treated as empty rules) and returns CF_SUCCESS.
  */
 CfResult HcfCertRevocationCheck(const HcfX509CertificateArray *certs, int32_t *blockedIndex);
 

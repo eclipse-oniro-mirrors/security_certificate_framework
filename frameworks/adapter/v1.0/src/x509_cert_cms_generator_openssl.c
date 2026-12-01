@@ -1073,7 +1073,10 @@ static int CmsCertErrorCb(const char *errStr, size_t len, void *u)
     }
     LOGE("cert check error: %{public}s", errStr);
     CfResult result = CF_ERR_CRYPTO_OPERATION;
-    if (strstr(errStr, "certificate is not yet valid") != NULL) {
+    if (strstr(errStr, "certificate revoked") != NULL) {
+        *((CfResult *)u) = CF_ERR_CERT_REVOKED;
+        return 0;
+    } else if (strstr(errStr, "certificate is not yet valid") != NULL) {
         result = CF_ERR_CERT_NOT_YET_VALID;
     } else if (strstr(errStr, "certificate has expired") != NULL) {
         result = CF_ERR_CERT_HAS_EXPIRED;
@@ -1165,124 +1168,32 @@ static CfResult CmsContentTypeCheck(HcfCmsParserSpi *self, HcfCmsContentType con
 }
 
 #ifndef ARKUI_X_TARGET
-/* Count total certs: options signerCerts + trustCerts + CMS embedded certs. */
-static uint32_t CountCmsCerts(const HcfCmsParserSignedDataOptions *options,
-    STACK_OF(X509) *cmsEmbeddedCerts, int32_t *embeddedCountOut)
+/* Run the force revocation check on each certificate that CMS_verify is
+ * currently validating. The callback fires on the certificates of the exact
+ * chain OpenSSL selected for the signer, so no chain rebuild is needed. */
+static int CmsForceRevocationVerifyCb(int ok, X509_STORE_CTX *verifyCtx)
 {
-    uint32_t totalCertCount = 0;
-    if (options->signerCerts != NULL && options->signerCerts->data != NULL) {
-        totalCertCount += options->signerCerts->count;
+    if (ok != 1 || verifyCtx == NULL) {
+        return ok;
     }
-    if (options->trustCerts != NULL && options->trustCerts->data != NULL) {
-        totalCertCount += options->trustCerts->count;
+    X509 *cur = X509_STORE_CTX_get_current_cert(verifyCtx);
+    if (cur == NULL) {
+        return ok;
     }
-    int32_t embeddedCount = (cmsEmbeddedCerts != NULL) ? sk_X509_num(cmsEmbeddedCerts) : 0;
-    if (embeddedCount > 0) {
-        totalCertCount += (uint32_t)embeddedCount;
-    }
-    *embeddedCountOut = embeddedCount;
-    return totalCertCount;
-}
-
-/* Fill merged array: borrowed certs from options, then converted embedded certs.
- * Returns fill position. Converted certs start at position *borrowedCountOut. */
-static uint32_t FillCmsCertArray(HcfX509CertificateArray *hcfCerts,
-    const HcfCmsParserSignedDataOptions *options, STACK_OF(X509) *cmsEmbeddedCerts,
-    int32_t embeddedCount, uint32_t *borrowedCountOut)
-{
-    uint32_t idx = 0;
-    if (options->signerCerts != NULL && options->signerCerts->data != NULL) {
-        for (uint32_t i = 0; i < options->signerCerts->count; i++) {
-            if (options->signerCerts->data[i] != NULL) {
-                hcfCerts->data[idx++] = options->signerCerts->data[i];
-            }
-        }
-    }
-    if (options->trustCerts != NULL && options->trustCerts->data != NULL) {
-        for (uint32_t i = 0; i < options->trustCerts->count; i++) {
-            if (options->trustCerts->data[i] != NULL) {
-                hcfCerts->data[idx++] = options->trustCerts->data[i];
-            }
-        }
-    }
-    *borrowedCountOut = idx;
-    for (int32_t i = 0; i < embeddedCount; i++) {
-        X509 *x509 = sk_X509_value(cmsEmbeddedCerts, i);
-        if (x509 == NULL) {
-            continue;
-        }
-        HcfX509Certificate *cert = NULL;
-        if (X509ToHcfX509Certificate(x509, &cert) != CF_SUCCESS || cert == NULL) {
-            LOGW("CMS revocation: failed to convert embedded cert %d.", i);
-            continue;
-        }
-        hcfCerts->data[idx++] = cert;
-    }
-    return idx;
-}
-
-/* Destroy only converted embedded certs (positions >= borrowedCount); rest are borrowed. */
-static void DestroyConvertedCerts(HcfX509CertificateArray *hcfCerts, uint32_t borrowedCount)
-{
-    for (uint32_t i = borrowedCount; i < hcfCerts->count; i++) {
-        if (hcfCerts->data[i] != NULL) {
-            CfObjDestroy(hcfCerts->data[i]);
-        }
-    }
-}
-
-/* Build merged cert array from signerCerts + trustCerts + CMS-embedded certs and run force
- * revocation check. Does NOT take ownership of the borrowed HcfX509Certificate objects.
- * cmsEmbeddedCerts is a borrowed STACK_OF(X509) freed by the caller. */
-static CfResult DoCmsForceRevocationCheck(const HcfCmsParserSignedDataOptions *options,
-    STACK_OF(X509) *cmsEmbeddedCerts)
-{
-    int32_t embeddedCount = 0;
-    uint32_t totalCertCount = CountCmsCerts(options, cmsEmbeddedCerts, &embeddedCount);
-    if (totalCertCount == 0) {
-        return CF_SUCCESS;
-    }
-    if (totalCertCount > (uint32_t)(MAX_MEMORY_SIZE / sizeof(HcfX509Certificate *))) {
-        LOGE("CMS revocation: cert count %u exceeds limit.", totalCertCount);
-        return CF_ERR_MALLOC;
-    }
-    HcfX509CertificateArray hcfCerts = { 0 };
-    hcfCerts.data = (HcfX509Certificate **)CfMalloc(
-        totalCertCount * sizeof(HcfX509Certificate *), 0);
-    if (hcfCerts.data == NULL) {
-        LOGE("CMS revocation: malloc cert array failed.");
-        return CF_ERR_MALLOC;
-    }
-    uint32_t borrowedCount = 0;
-    uint32_t idx = FillCmsCertArray(&hcfCerts, options, cmsEmbeddedCerts,
-        embeddedCount, &borrowedCount);
-    hcfCerts.count = idx;
-    if (idx == 0) {
-        CF_FREE_PTR(hcfCerts.data);
-        return CF_SUCCESS;
-    }
-
     int32_t blockedIndex = -1;
-    CfResult revocRes = RevocationCheck(&hcfCerts, &blockedIndex);
-    if (revocRes == CF_ERR_CERT_REVOKED) {
-        LOGE("CMS certificate[%d] is force revoked by policy.", blockedIndex);
-    } else if (revocRes != CF_SUCCESS) {
-        LOGE("CMS force revocation check failed, res = %{public}d.", revocRes);
+    CfResult res = RevocationCheckX509(&cur, 1, &blockedIndex);
+    if (res == CF_ERR_CERT_REVOKED) {
+        LOGW("CMS certificate at depth %{public}d is force revoked by policy.",
+            X509_STORE_CTX_get_error_depth(verifyCtx));
+        X509_STORE_CTX_set_error(verifyCtx, X509_V_ERR_CERT_REVOKED);
+        return 0;
     }
-    DestroyConvertedCerts(&hcfCerts, borrowedCount);
-    CF_FREE_PTR(hcfCerts.data);
-    return revocRes;
-}
-
-/* Collect the CMS-embedded certs and run the force revocation policy check. */
-static CfResult CheckCmsRevocation(HcfCmsParserOpensslImpl *impl, const HcfCmsParserSignedDataOptions *options)
-{
-    STACK_OF(X509) *cmsEmbedded = CMS_get1_certs(impl->cms);
-    CfResult revocRes = DoCmsForceRevocationCheck(options, cmsEmbedded);
-    if (cmsEmbedded != NULL) {
-        sk_X509_pop_free(cmsEmbedded, X509_free);
+    if (res != CF_SUCCESS) {
+        LOGE("CMS force revocation check failed, res = %{public}d.", res);
+        X509_STORE_CTX_set_error(verifyCtx, X509_V_ERR_UNSPECIFIED);
+        return 0;
     }
-    return revocRes;
+    return ok;
 }
 #endif
 
@@ -1325,6 +1236,9 @@ CfResult VerifySignedDataOpenssl(HcfCmsParserSpi *self, const HcfCmsParserSigned
         LOGE("Failed to build verify params");
         return res;
     }
+#ifndef ARKUI_X_TARGET
+    X509_STORE_set_verify_cb(caStore, CmsForceRevocationVerifyCb);
+#endif
     int result = CMS_verify(impl->cms, signerCerts, caStore, contentBio, NULL, 0);
     if (result != CF_OPENSSL_SUCCESS) {
         LOGE("Failed to verify CMS");
@@ -1334,13 +1248,6 @@ CfResult VerifySignedDataOpenssl(HcfCmsParserSpi *self, const HcfCmsParserSigned
         CfPrintOpensslError();
         return certResult;
     }
-#ifndef ARKUI_X_TARGET
-    CfResult revocRes = CheckCmsRevocation(impl, options);
-    if (revocRes != CF_SUCCESS) {
-        FreeCmsVerifyParams(signerCerts, caStore, contentBio);
-        return revocRes;
-    }
-#endif
     FreeCmsVerifyParams(signerCerts, caStore, contentBio);
     LOGD("verify signed data success");
     return CF_SUCCESS;
