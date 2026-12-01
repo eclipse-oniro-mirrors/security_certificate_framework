@@ -32,8 +32,10 @@ extern "C" {
 /* Maximum number of valid entries per policy file; extra entries are truncated
  * to bound memory usage against malformed files. */
 #define REVOCATION_MAX_ENTRIES 10000
-/* Maximum characters per policy file line (including newline); lines are split
- * by '\n' after fread, over-long lines are skipped. */
+/* Maximum memory size for a policy file (4 MB). */
+#define REVOCATION_MAX_MEMORY_SIZE (4 * 1024 * 1024)
+/* Maximum characters per policy file line (excluding the line terminator);
+ * lines are split by '\n' after fread, over-long lines are skipped. */
 #define REVOCATION_MAX_LINE 256
 /* Periodic refresh interval of the caches in seconds (12 hours), based on the
  * CLOCK_BOOTTIME monotonic clock. */
@@ -106,6 +108,10 @@ typedef struct {
     uint8_t aki[REVOCATION_AKI_LEN];
     uint32_t rangeCount;
     RevocationTimeRange *ranges;
+    /* Original parse order in the policy file. Used as a tie-breaker so that
+     * duplicate AKI entries keep the first configured rule after an unstable
+     * qsort. */
+    uint32_t seq;
 } RevocationAkiEntry;
 
 typedef struct {

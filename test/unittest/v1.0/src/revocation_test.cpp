@@ -1379,3 +1379,293 @@ HWTEST_F(RevocationTest, Type1DuplicateHashDeduped, testing::ext::TestSize.Level
     EXPECT_EQ(blockedIndex, 0);
     DestroyCert(cert);
 }
+
+/* ===== Policy file boundary tests (AKI dedup / line length / EOF / file size) ===== */
+
+#define REVOCATION_TEST_PAD_CHAR 'x'
+#define REVOCATION_TEST_LINE_BUF (REVOCATION_MAX_LINE + 8)
+#define REVOCATION_TEST_LARGE_CHUNK 4096
+
+static CfResult CheckSingleCert(HcfX509Certificate *cert, int32_t *blockedIndex)
+{
+    HcfX509Certificate *certs[] = { cert };
+    HcfX509CertificateArray arr = { certs, 1 };
+    return HcfCertRevocationCheck(&arr, blockedIndex);
+}
+
+/* Build a type-2 line "2,<aki>,<range>,<pad...>" whose content (excluding the
+ * terminator) is exactly contentLen bytes. The padding is appended as an extra
+ * (invalid) comma-separated segment so the leading range still matches; passing
+ * outSize must cover content + terminator + NUL. */
+static bool BuildPaddedType2Line(const char *akiHex, const char *range,
+    uint32_t contentLen, const char *terminator, char *out, uint32_t outSize)
+{
+    char prefix[REVOCATION_TEST_TYPE2_CFG_LEN];
+    int prefixLen = snprintf_s(prefix, sizeof(prefix), sizeof(prefix) - 1,
+        "2,%s,%s,", akiHex, range);
+    if (prefixLen < 0) {
+        return false;
+    }
+    uint32_t pLen = static_cast<uint32_t>(prefixLen);
+    uint32_t termLen = static_cast<uint32_t>(strlen(terminator));
+    if (contentLen < pLen || contentLen + termLen + 1 > outSize) {
+        return false;
+    }
+    if (memcpy_s(out, outSize, prefix, pLen) != EOK) {
+        return false;
+    }
+    for (uint32_t i = pLen; i < contentLen; i++) {
+        out[i] = REVOCATION_TEST_PAD_CHAR;
+    }
+    if (memcpy_s(out + contentLen, outSize - contentLen, terminator, termLen) != EOK) {
+        return false;
+    }
+    out[contentLen + termLen] = '\0';
+    return true;
+}
+
+/* Write a policy file whose total size is exactly totalSize bytes. The first
+ * line is a valid rule; the remaining bytes are filled with a single overlong
+ * (newline-free) padding line that the parser skips. */
+static bool WriteLargeCfgFile(const char *fileName, const char *firstLine, uint32_t totalSize)
+{
+    if (!EnsureTestDir()) {
+        return false;
+    }
+    char path[REVOCATION_TEST_PATH_LEN];
+    if (snprintf_s(path, sizeof(path), sizeof(path) - 1, "%s/%s",
+        REVOCATION_TEST_FORCECHECK_DIR, fileName) < 0) {
+        return false;
+    }
+    size_t firstLen = strlen(firstLine);
+    if (totalSize < firstLen) {
+        return false;
+    }
+    FILE *fp = fopen(path, "wb");
+    if (fp == nullptr) {
+        return false;
+    }
+    bool ok = (fwrite(firstLine, 1, firstLen, fp) == firstLen);
+    uint32_t pad = totalSize - static_cast<uint32_t>(firstLen);
+    char chunk[REVOCATION_TEST_LARGE_CHUNK];
+    if (memset_s(chunk, sizeof(chunk), REVOCATION_TEST_PAD_CHAR, sizeof(chunk)) != EOK) {
+        ok = false;
+    }
+    while (ok && pad > 0) {
+        size_t n = (pad < sizeof(chunk)) ? pad : sizeof(chunk);
+        ok = (fwrite(chunk, 1, n, fp) == n);
+        pad -= static_cast<uint32_t>(n);
+    }
+    if (fclose(fp) != 0) {
+        ok = false;
+    }
+    return ok;
+}
+
+/* Duplicate AKI with different time ranges: the first configured rule is kept,
+ * the later one is dropped (ranges are not merged). Here the first rule covers
+ * the cert, so the cert must be revoked. */
+HWTEST_F(RevocationTest, Type2DuplicateAkiDifferentRangeFirstWins, testing::ext::TestSize.Level0)
+{
+    HcfX509Certificate *cert = CreateCertFromPem(TEST_REVOC_LEAF_PEM);
+    ASSERT_NE(cert, nullptr);
+    uint8_t aki[REVOCATION_AKI_LEN];
+    ASSERT_TRUE(GetCertAkiKeyId(cert, aki));
+    char akiHex[REVOCATION_TEST_AKI_HEX_LEN + 1];
+    BytesToHex(aki, REVOCATION_AKI_LEN, akiHex);
+    char cfgLine[REVOCATION_TEST_TYPE2_DUP_CFG_LEN * 2];
+    if (snprintf_s(cfgLine, sizeof(cfgLine), sizeof(cfgLine) - 1,
+        "2,%s,-20990101\n2,%s,20990101-\n", akiHex, akiHex) < 0) {
+        DestroyCert(cert);
+        FAIL() << "snprintf_s failed.";
+        return;
+    }
+    ASSERT_TRUE(WriteCfgFileChecked("certRevocationPolicy_cloud.cfg", cfgLine));
+
+    int32_t blockedIndex = -1;
+    CfResult ret = CheckSingleCert(cert, &blockedIndex);
+    EXPECT_EQ(ret, CF_ERR_CERT_REVOKED);
+    EXPECT_EQ(blockedIndex, 0);
+    DestroyCert(cert);
+}
+
+/* Duplicate AKI with different time ranges, inverse order: the first rule does
+ * NOT cover the cert while the second would. Since only the first rule is kept,
+ * the cert must NOT be revoked. This proves the second rule's range is dropped
+ * rather than merged. */
+HWTEST_F(RevocationTest, Type2DuplicateAkiDifferentRangeSecondIgnored, testing::ext::TestSize.Level0)
+{
+    HcfX509Certificate *cert = CreateCertFromPem(TEST_REVOC_LEAF_PEM);
+    ASSERT_NE(cert, nullptr);
+    uint8_t aki[REVOCATION_AKI_LEN];
+    ASSERT_TRUE(GetCertAkiKeyId(cert, aki));
+    char akiHex[REVOCATION_TEST_AKI_HEX_LEN + 1];
+    BytesToHex(aki, REVOCATION_AKI_LEN, akiHex);
+    char cfgLine[REVOCATION_TEST_TYPE2_DUP_CFG_LEN * 2];
+    if (snprintf_s(cfgLine, sizeof(cfgLine), sizeof(cfgLine) - 1,
+        "2,%s,20990101-\n2,%s,-20990101\n", akiHex, akiHex) < 0) {
+        DestroyCert(cert);
+        FAIL() << "snprintf_s failed.";
+        return;
+    }
+    ASSERT_TRUE(WriteCfgFileChecked("certRevocationPolicy_cloud.cfg", cfgLine));
+
+    int32_t blockedIndex = -1;
+    CfResult ret = CheckSingleCert(cert, &blockedIndex);
+    EXPECT_EQ(ret, CF_SUCCESS);
+    EXPECT_EQ(blockedIndex, -1);
+    DestroyCert(cert);
+}
+
+/* Line-length boundary with LF endings: exactly REVOCATION_MAX_LINE (256) bytes
+ * of content is accepted; 257 bytes is skipped as too long. */
+HWTEST_F(RevocationTest, CfgLineMaxLengthLfBoundary, testing::ext::TestSize.Level0)
+{
+    HcfX509Certificate *cert = CreateCertFromPem(TEST_REVOC_LEAF_PEM);
+    ASSERT_NE(cert, nullptr);
+    uint8_t aki[REVOCATION_AKI_LEN];
+    ASSERT_TRUE(GetCertAkiKeyId(cert, aki));
+    char akiHex[REVOCATION_TEST_AKI_HEX_LEN + 1];
+    BytesToHex(aki, REVOCATION_AKI_LEN, akiHex);
+    char content[REVOCATION_TEST_LINE_BUF];
+    int32_t blockedIndex = -1;
+
+    /* 256-byte content + '\n' -> parsed, cert revoked */
+    ASSERT_TRUE(BuildPaddedType2Line(akiHex, "-20990101", REVOCATION_MAX_LINE, "\n",
+        content, sizeof(content)));
+    ASSERT_TRUE(WriteCfgFileChecked("certRevocationPolicy_cloud.cfg", content));
+    CfResult ret = CheckSingleCert(cert, &blockedIndex);
+    EXPECT_EQ(ret, CF_ERR_CERT_REVOKED);
+    EXPECT_EQ(blockedIndex, 0);
+
+    /* 257-byte content + '\n' -> skipped, cert not revoked */
+    HcfCertRevocationClearCache();
+    blockedIndex = -1;
+    ASSERT_TRUE(BuildPaddedType2Line(akiHex, "-20990101", REVOCATION_MAX_LINE + 1, "\n",
+        content, sizeof(content)));
+    ASSERT_TRUE(WriteCfgFileChecked("certRevocationPolicy_cloud.cfg", content));
+    ret = CheckSingleCert(cert, &blockedIndex);
+    EXPECT_EQ(ret, CF_SUCCESS);
+    EXPECT_EQ(blockedIndex, -1);
+    DestroyCert(cert);
+}
+
+/* Line-length boundary with CRLF endings: 256 bytes of content (+ '\r') is
+ * accepted; 257 bytes is skipped. */
+HWTEST_F(RevocationTest, CfgLineMaxLengthCrlfBoundary, testing::ext::TestSize.Level0)
+{
+    HcfX509Certificate *cert = CreateCertFromPem(TEST_REVOC_LEAF_PEM);
+    ASSERT_NE(cert, nullptr);
+    uint8_t aki[REVOCATION_AKI_LEN];
+    ASSERT_TRUE(GetCertAkiKeyId(cert, aki));
+    char akiHex[REVOCATION_TEST_AKI_HEX_LEN + 1];
+    BytesToHex(aki, REVOCATION_AKI_LEN, akiHex);
+    char content[REVOCATION_TEST_LINE_BUF];
+    int32_t blockedIndex = -1;
+
+    /* 256-byte content + "\r\n" -> parsed, cert revoked */
+    ASSERT_TRUE(BuildPaddedType2Line(akiHex, "-20990101", REVOCATION_MAX_LINE, "\r\n",
+        content, sizeof(content)));
+    ASSERT_TRUE(WriteCfgFileChecked("certRevocationPolicy_cloud.cfg", content));
+    CfResult ret = CheckSingleCert(cert, &blockedIndex);
+    EXPECT_EQ(ret, CF_ERR_CERT_REVOKED);
+    EXPECT_EQ(blockedIndex, 0);
+
+    /* 257-byte content + "\r\n" -> skipped, cert not revoked */
+    HcfCertRevocationClearCache();
+    blockedIndex = -1;
+    ASSERT_TRUE(BuildPaddedType2Line(akiHex, "-20990101", REVOCATION_MAX_LINE + 1, "\r\n",
+        content, sizeof(content)));
+    ASSERT_TRUE(WriteCfgFileChecked("certRevocationPolicy_cloud.cfg", content));
+    ret = CheckSingleCert(cert, &blockedIndex);
+    EXPECT_EQ(ret, CF_SUCCESS);
+    EXPECT_EQ(blockedIndex, -1);
+    DestroyCert(cert);
+}
+
+/* Last line ends with a lone '\r' (a CRLF terminator whose '\n' is missing at
+ * EOF). A 256-byte content line must still be parsed (the trailing '\r' is a
+ * terminator, not content); 257 bytes must be skipped. */
+HWTEST_F(RevocationTest, CfgLastLineLoneCrNoNewline, testing::ext::TestSize.Level0)
+{
+    HcfX509Certificate *cert = CreateCertFromPem(TEST_REVOC_LEAF_PEM);
+    ASSERT_NE(cert, nullptr);
+    uint8_t aki[REVOCATION_AKI_LEN];
+    ASSERT_TRUE(GetCertAkiKeyId(cert, aki));
+    char akiHex[REVOCATION_TEST_AKI_HEX_LEN + 1];
+    BytesToHex(aki, REVOCATION_AKI_LEN, akiHex);
+    char content[REVOCATION_TEST_LINE_BUF];
+    int32_t blockedIndex = -1;
+
+    /* 256-byte content + '\r' (no '\n') -> parsed, cert revoked */
+    ASSERT_TRUE(BuildPaddedType2Line(akiHex, "-20990101", REVOCATION_MAX_LINE, "\r",
+        content, sizeof(content)));
+    ASSERT_TRUE(WriteCfgFileChecked("certRevocationPolicy_cloud.cfg", content));
+    CfResult ret = CheckSingleCert(cert, &blockedIndex);
+    EXPECT_EQ(ret, CF_ERR_CERT_REVOKED);
+    EXPECT_EQ(blockedIndex, 0);
+
+    /* 257-byte content + '\r' (no '\n') -> skipped, cert not revoked */
+    HcfCertRevocationClearCache();
+    blockedIndex = -1;
+    ASSERT_TRUE(BuildPaddedType2Line(akiHex, "-20990101", REVOCATION_MAX_LINE + 1, "\r",
+        content, sizeof(content)));
+    ASSERT_TRUE(WriteCfgFileChecked("certRevocationPolicy_cloud.cfg", content));
+    ret = CheckSingleCert(cert, &blockedIndex);
+    EXPECT_EQ(ret, CF_SUCCESS);
+    EXPECT_EQ(blockedIndex, -1);
+    DestroyCert(cert);
+}
+
+/* File size boundary: exactly 4 MB is accepted and the leading rule applies. */
+HWTEST_F(RevocationTest, CfgFileSizeLimitAcceptExact4Mb, testing::ext::TestSize.Level0)
+{
+    HcfX509Certificate *cert = CreateCertFromPem(TEST_REVOC_LEAF_PEM);
+    ASSERT_NE(cert, nullptr);
+    uint8_t aki[REVOCATION_AKI_LEN];
+    ASSERT_TRUE(GetCertAkiKeyId(cert, aki));
+    char akiHex[REVOCATION_TEST_AKI_HEX_LEN + 1];
+    BytesToHex(aki, REVOCATION_AKI_LEN, akiHex);
+    char firstLine[REVOCATION_TEST_TYPE2_CFG_LEN];
+    if (snprintf_s(firstLine, sizeof(firstLine), sizeof(firstLine) - 1,
+        "2,%s,-20990101\n", akiHex) < 0) {
+        DestroyCert(cert);
+        FAIL() << "snprintf_s failed.";
+        return;
+    }
+    ASSERT_TRUE(WriteLargeCfgFile("certRevocationPolicy_cloud.cfg", firstLine,
+        REVOCATION_MAX_MEMORY_SIZE));
+
+    int32_t blockedIndex = -1;
+    CfResult ret = CheckSingleCert(cert, &blockedIndex);
+    EXPECT_EQ(ret, CF_ERR_CERT_REVOKED);
+    EXPECT_EQ(blockedIndex, 0);
+    DestroyCert(cert);
+}
+
+/* File size boundary: 4 MB + 1 byte is rejected, so the rule is not applied
+ * (an unavailable policy is treated as "not revoked"). */
+HWTEST_F(RevocationTest, CfgFileSizeLimitRejectOver4Mb, testing::ext::TestSize.Level0)
+{
+    HcfX509Certificate *cert = CreateCertFromPem(TEST_REVOC_LEAF_PEM);
+    ASSERT_NE(cert, nullptr);
+    uint8_t aki[REVOCATION_AKI_LEN];
+    ASSERT_TRUE(GetCertAkiKeyId(cert, aki));
+    char akiHex[REVOCATION_TEST_AKI_HEX_LEN + 1];
+    BytesToHex(aki, REVOCATION_AKI_LEN, akiHex);
+    char firstLine[REVOCATION_TEST_TYPE2_CFG_LEN];
+    if (snprintf_s(firstLine, sizeof(firstLine), sizeof(firstLine) - 1,
+        "2,%s,-20990101\n", akiHex) < 0) {
+        DestroyCert(cert);
+        FAIL() << "snprintf_s failed.";
+        return;
+    }
+    ASSERT_TRUE(WriteLargeCfgFile("certRevocationPolicy_cloud.cfg", firstLine,
+        REVOCATION_MAX_MEMORY_SIZE + 1u));
+
+    int32_t blockedIndex = -1;
+    CfResult ret = CheckSingleCert(cert, &blockedIndex);
+    EXPECT_EQ(ret, CF_SUCCESS);
+    EXPECT_EQ(blockedIndex, -1);
+    DestroyCert(cert);
+}

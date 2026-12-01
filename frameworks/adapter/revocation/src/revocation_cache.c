@@ -151,7 +151,19 @@ static int CmpAkiEntry(const void *a, const void *b)
 {
     const RevocationAkiEntry *ea = (const RevocationAkiEntry *)a;
     const RevocationAkiEntry *eb = (const RevocationAkiEntry *)b;
-    return memcmp(ea->aki, eb->aki, REVOCATION_AKI_LEN);
+    int ret = memcmp(ea->aki, eb->aki, REVOCATION_AKI_LEN);
+    if (ret != 0) {
+        return ret;
+    }
+    /* qsort is not stable: tie-break by the original file order so that the
+     * first configured rule of an AKI group is always kept by dedup. */
+    if (ea->seq < eb->seq) {
+        return -1;
+    }
+    if (ea->seq > eb->seq) {
+        return 1;
+    }
+    return 0;
 }
 
 static int CmpAkiKey(const void *key, const void *element)
@@ -367,7 +379,7 @@ static bool ReadFileToMemory(const char *path, uint8_t **outBuf, uint32_t *outLe
         *outLen = 0;
         return true;
     }
-    if ((uint64_t)st.st_size > (uint64_t)REVOCATION_MAX_ENTRIES * REVOCATION_MAX_LINE) {
+    if ((uint64_t)st.st_size > REVOCATION_MAX_MEMORY_SIZE) {
         LOGW("revocation: file [%s] size=%lld exceeds limit", path, (long long)st.st_size);
         return false;
     }
@@ -427,7 +439,7 @@ static uint32_t ParseOneAkiLine(RevocationAkiEntry *entries, uint32_t idx, uint3
         LOGW("revocation type2 idx=%u >= max=%u, skip", idx, max);
         return 0;
     }
-    RevocationAkiEntry entry = { {0}, 0, NULL };
+    RevocationAkiEntry entry = { {0}, 0, NULL, 0 };
     if (!ParseAkiRangeLine(line + REVOCATION_LINE_TYPE_PREFIX_LEN, &entry)) {
         return 0;
     }
@@ -440,6 +452,7 @@ static uint32_t ParseOneAkiLine(RevocationAkiEntry *entries, uint32_t idx, uint3
     }
     entries[idx].rangeCount = entry.rangeCount;
     entries[idx].ranges = entry.ranges;
+    entries[idx].seq = idx;
     (*total)++;
     return 1;
 }
@@ -465,7 +478,9 @@ static uint32_t DedupSortedSpki(uint8_t (*hashes)[REVOCATION_HASH_LEN], uint32_t
     return write;
 }
 
-/* Deduplicate sorted akiEntries in-place (adjacent duplicates by AKI). Returns new count. */
+/* Deduplicate sorted akiEntries in-place (adjacent duplicates by AKI). Since
+ * CmpAkiEntry tie-breaks on seq, the earliest rule in the policy file is the
+ * one retained for each AKI group. Returns new count. */
 static uint32_t DedupSortedAki(RevocationAkiEntry *entries, uint32_t count)
 {
     if (count <= 1) {
@@ -523,7 +538,9 @@ typedef bool (*RevocationLineHandler)(const char *line, uint32_t *total, void *a
 static void ForEachCfgLine(const uint8_t *buf, uint32_t bufLen, uint32_t maxEntries,
     RevocationLineHandler handler, void *arg)
 {
-    char line[REVOCATION_MAX_LINE];
+    /* Content up to REVOCATION_MAX_LINE, plus an optional trailing '\r' for
+     * CRLF files, plus the NUL terminator. */
+    char line[REVOCATION_MAX_LINE + 2];
     uint32_t total = 0;
     uint32_t lineStart = 0;
     for (uint32_t i = 0; i <= bufLen && total < maxEntries; i++) {
@@ -531,14 +548,17 @@ static void ForEachCfgLine(const uint8_t *buf, uint32_t bufLen, uint32_t maxEntr
             continue;
         }
         uint32_t lineLen = i - lineStart;
-        if (lineLen > 0 && lineLen < sizeof(line)) {
-            if (memcpy_s(line, sizeof(line), buf + lineStart, lineLen) == EOK) {
-                line[lineLen] = '\0';
-                StripLineEnd(line);
-                (void)handler(line, &total, arg);
-            }
-        } else if (lineLen >= sizeof(line)) {
+        /* A raw line ending in '\r' (CRLF, or a lone CR at EOF without '\n')
+         * gets one extra byte for the '\r' terminator: +2 total with the NUL
+         * terminator, otherwise +1. */
+        bool endsWithCr = (lineLen > 0 && buf[i - 1] == '\r');
+        uint32_t lineLimit = endsWithCr ? (REVOCATION_MAX_LINE + 2) : (REVOCATION_MAX_LINE + 1);
+        if (lineLen >= lineLimit) {
             LOGW("revocation cfg line too long (%u bytes), skip", lineLen);
+        } else if (lineLen > 0 && memcpy_s(line, sizeof(line), buf + lineStart, lineLen) == EOK) {
+            line[lineLen] = '\0';
+            StripLineEnd(line);
+            (void)handler(line, &total, arg);
         }
         lineStart = i + 1;
     }
