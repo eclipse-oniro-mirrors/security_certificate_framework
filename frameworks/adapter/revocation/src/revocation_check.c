@@ -74,29 +74,43 @@ static bool ComputeSpkiSha256(X509 *x509, uint8_t *digestOut)
     return true;
 }
 
-static bool ExtractAkiKeyId(X509 *x509, uint8_t *akiOut)
+/* Extract the AKI keyIdentifier. *hasAki stays false for the normal "skip"
+ * cases (no AKI extension, no keyIdentifier, or a non-20-byte keyId). Returns
+ * CF_ERR_CRYPTO_OPERATION when the extension is present but cannot be decoded
+ * or the keyId cannot be copied, so callers can fail closed. */
+static CfResult ExtractAkiKeyId(X509 *x509, uint8_t *akiOut, bool *hasAki)
 {
-    AUTHORITY_KEYID *akid = X509_get_ext_d2i(x509, NID_authority_key_identifier, NULL, NULL);
-    if (akid == NULL || akid->keyid == NULL) {
-        LOGD("revocation: cert has no AKI keyIdentifier, skip type2");
-        if (akid != NULL) {
-            AUTHORITY_KEYID_free(akid);
+    *hasAki = false;
+    int idx = -1;
+    AUTHORITY_KEYID *akid = X509_get_ext_d2i(x509, NID_authority_key_identifier, NULL, &idx);
+    if (akid == NULL) {
+        if (idx < 0) {
+            LOGD("revocation: cert has no AKI keyIdentifier, skip type2");
+            return CF_SUCCESS;
         }
-        return false;
+        LOGE("revocation: AKI extension decode failed at ext index %d", idx);
+        return CF_ERR_CRYPTO_OPERATION;
     }
     ASN1_OCTET_STRING *keyid = akid->keyid;
-    bool ok = false;
-    if (keyid->length == REVOCATION_AKI_LEN && keyid->data != NULL) {
-        if (memcpy_s(akiOut, REVOCATION_AKI_LEN, keyid->data, REVOCATION_AKI_LEN) == EOK) {
-            ok = true;
+    if (keyid == NULL) {
+        LOGD("revocation: cert has no AKI keyIdentifier, skip type2");
+        AUTHORITY_KEYID_free(akid);
+        return CF_SUCCESS;
+    }
+    CfResult res = CF_SUCCESS;
+    if (keyid->length == REVOCATION_AKI_LEN) {
+        if (keyid->data == NULL ||
+            memcpy_s(akiOut, REVOCATION_AKI_LEN, keyid->data, REVOCATION_AKI_LEN) != EOK) {
+            LOGE("revocation: AKI keyId is empty or memcpy_s failed");
+            res = CF_ERR_CRYPTO_OPERATION;
         } else {
-            LOGE("revocation: memcpy_s aki failed");
+            *hasAki = true;
         }
     } else {
         LOGW("revocation: AKI keyId length=%d (expect %d), skip", keyid->length, REVOCATION_AKI_LEN);
     }
     AUTHORITY_KEYID_free(akid);
-    return ok;
+    return res;
 }
 
 /* Number of digits in the UTCTime date part (YYMMDD). */
@@ -137,66 +151,84 @@ static bool ParseGeneralizedTime(const char *date, char *yyyyMmDd)
     return true;
 }
 
-/* Extract notBefore as YYYYMMDD string (9 bytes with NUL) for string comparison */
+/* Extract notBefore as YYYYMMDD string (9 bytes with NUL) for string comparison.
+ * Any failure here is a certificate processing failure: the caller fails closed. */
 static bool GetNotBeforeDateStr(X509 *x509, char *yyyyMmDd)
 {
     ASN1_TIME *notBefore = X509_get_notBefore(x509);
     if (notBefore == NULL) {
-        LOGW("revocation: notBefore is null, skip type2");
+        LOGE("revocation: notBefore is null, fail closed");
         return false;
     }
     const char *date = (const char *)ASN1_STRING_get0_data(notBefore);
     int dateLen = ASN1_STRING_length(notBefore);
     if (date == NULL || dateLen == 0) {
-        LOGW("revocation: notBefore data is empty, skip type2");
+        LOGE("revocation: notBefore data is empty, fail closed");
         return false;
     }
     if (dateLen == REVOCATION_UTCTIME_LEN) {
         if (!IsAllDigits(date, REVOCATION_UTCTIME_DATE_DIGITS)) {
-            LOGW("revocation: UTCTime contains non-digit chars, skip type2");
+            LOGE("revocation: UTCTime contains non-digit chars, fail closed");
             return false;
         }
         return ParseUtcTime(date, yyyyMmDd);
     }
     if (dateLen == REVOCATION_GENERALIZEDTIME_LEN) {
         if (!IsAllDigits(date, REVOCATION_DATE_STR_LEN)) {
-            LOGW("revocation: GeneralizedTime contains non-digit chars, skip type2");
+            LOGE("revocation: GeneralizedTime contains non-digit chars, fail closed");
             return false;
         }
         return ParseGeneralizedTime(date, yyyyMmDd);
     }
-    LOGE("revocation: notBefore dateLen=%d unsupported (11-byte UTCTime without seconds not supported), skip",
-        dateLen);
+    LOGE("revocation: notBefore dateLen=%d unsupported, fail closed", dateLen);
     return false;
 }
 
-static bool CheckCertBySpki(X509 *x509, const RevocationCache *cloud, const RevocationCache *user)
+/* Lookup keys derived from one certificate. They are computed once and reused
+ * against both the user and the cloud cache to avoid hashing the SPKI (and
+ * parsing the AKI) once per policy source. */
+typedef struct {
+    bool hasSpki;
+    uint8_t spki[REVOCATION_HASH_LEN];
+    bool hasAki;
+    uint8_t aki[REVOCATION_AKI_LEN];
+    char notBefore[REVOCATION_DATE_BUF_LEN];
+} RevocationCertKeys;
+
+static CfResult DeriveCertKeys(X509 *x509, bool needSpki, bool needAki, RevocationCertKeys *keys)
 {
-    uint8_t sha256[REVOCATION_HASH_LEN];
-    if (!ComputeSpkiSha256(x509, sha256)) {
-        LOGW("revocation: compute spki sha256 failed, skip cert type1");
-        return false;
+    keys->hasSpki = false;
+    keys->hasAki = false;
+    if (needSpki) {
+        if (!ComputeSpkiSha256(x509, keys->spki)) {
+            LOGE("revocation: compute spki sha256 failed, fail closed");
+            return CF_ERR_CRYPTO_OPERATION;
+        }
+        keys->hasSpki = true;
     }
-    if (RevocationCacheMatchSpki(user, sha256)) {
-        return true;
+    if (needAki) {
+        CfResult res = ExtractAkiKeyId(x509, keys->aki, &keys->hasAki);
+        if (res != CF_SUCCESS) {
+            return res;
+        }
+        if (keys->hasAki && !GetNotBeforeDateStr(x509, keys->notBefore)) {
+            /* notBefore processing failure is fail-closed. */
+            keys->hasAki = false;
+            return CF_ERR_CRYPTO_OPERATION;
+        }
     }
-    return RevocationCacheMatchSpki(cloud, sha256);
+    return CF_SUCCESS;
 }
 
-static bool CheckCertByAki(X509 *x509, const RevocationCache *cloud, const RevocationCache *user)
+static bool MatchCertKeys(const RevocationCache *cache, const RevocationCertKeys *keys)
 {
-    uint8_t aki[REVOCATION_AKI_LEN];
-    if (!ExtractAkiKeyId(x509, aki)) {
+    if (cache == NULL) {
         return false;
     }
-    char notBefore[REVOCATION_DATE_STR_LEN + 1];
-    if (!GetNotBeforeDateStr(x509, notBefore)) {
-        return false;
-    }
-    if (RevocationCacheMatchAki(user, aki, notBefore)) {
+    if (keys->hasSpki && RevocationCacheMatchSpki(cache, keys->spki)) {
         return true;
     }
-    return RevocationCacheMatchAki(cloud, aki, notBefore);
+    return keys->hasAki && RevocationCacheMatchAki(cache, keys->aki, keys->notBefore);
 }
 
 static void FreeX509Array(X509 **x509s, uint32_t count)
@@ -222,38 +254,44 @@ CfResult RevocationHcfCertToX509(HcfX509Certificate *cert, X509 **x509Out)
     X509 *x509 = ParseX509FromDer(&encoded);
     CF_FREE_PTR(encoded.data);
     if (x509 == NULL) {
-        LOGW("revocation: parse x509 from der failed, skip cert");
+        LOGE("revocation: parse x509 from der failed, fail closed");
         return CF_ERR_CRYPTO_OPERATION;
     }
     *x509Out = x509;
     return CF_SUCCESS;
 }
 
-/* Build the X509 array (no lock needed): slots that fail to parse stay NULL and
- * are skipped during scanning. Returns false on out-of-memory or count overflow. */
-static bool BuildX509Array(const HcfX509CertificateArray *certs, X509 ***x509sOut, uint32_t *countOut)
+/* Build the X509 array (no lock needed). A certificate that fails to convert is
+ * a processing failure and is returned to the caller (fail-closed); NULL slots
+ * have no certificate to process and are skipped. The array is freed on error. */
+static CfResult BuildX509Array(const HcfX509CertificateArray *certs, X509 ***x509sOut, uint32_t *countOut)
 {
     *x509sOut = NULL;
     *countOut = 0;
     if (certs->count > (uint32_t)(MAX_MEMORY_SIZE / sizeof(X509 *))) {
         LOGE("revocation: cert count=%u exceeds limit", certs->count);
-        return false;
+        return CF_ERR_MALLOC;
     }
     X509 **x509s = (X509 **)CfMalloc(certs->count * sizeof(X509 *), 0);
     if (x509s == NULL) {
         LOGE("revocation: malloc x509s array failed");
-        return false;
+        return CF_ERR_MALLOC;
     }
     for (uint32_t i = 0; i < certs->count; i++) {
         if (certs->data[i] == NULL) {
             LOGW("revocation: cert[%u] is null, skip", i);
             continue;
         }
-        (void)RevocationHcfCertToX509(certs->data[i], &x509s[i]);
+        CfResult res = RevocationHcfCertToX509(certs->data[i], &x509s[i]);
+        if (res != CF_SUCCESS) {
+            LOGE("revocation: convert cert[%u] failed, fail closed, res = %{public}d", i, res);
+            FreeX509Array(x509s, certs->count);
+            return res;
+        }
     }
     *x509sOut = x509s;
     *countOut = certs->count;
-    return true;
+    return CF_SUCCESS;
 }
 
 /* Non-owning view over a caller-owned certificate container. */
@@ -273,26 +311,6 @@ static X509 *StackCertGetter(const void *ctx, uint32_t index)
     return sk_X509_value((STACK_OF(X509) *)ctx, (int)index);
 }
 
-/* Scan the certificate view with a single cache snapshot; returns the first
- * matched cert index or -1. The cache must stay valid for the whole call (the
- * caller holds the read lock of the corresponding source). */
-static int32_t FindFirstHitByCache(const RevocationCertView *view, const RevocationCache *cache)
-{
-    if (view == NULL || view->getter == NULL || cache == NULL) {
-        return -1;
-    }
-    for (uint32_t i = 0; i < view->count; i++) {
-        X509 *x509 = view->getter(view->ctx, i);
-        if (x509 == NULL) {
-            continue;
-        }
-        if (CheckCertBySpki(x509, cache, NULL) || CheckCertByAki(x509, cache, NULL)) {
-            return (int32_t)i;
-        }
-    }
-    return -1;
-}
-
 /* Phase 1+2: check staleness under the read lock (contention-free for the common
  * case) and only contend for the write lock when a refresh is needed. */
 static void RefreshIfStale(RevocationSource src)
@@ -307,78 +325,103 @@ static void RefreshIfStale(RevocationSource src)
     RevocationCacheRefreshIfNeeded(src);
 }
 
-/* Phase 3: query a single source. Only takes the cert view; the read lock is
- * acquired and released entirely inside this function.
- * Returns CF_ERR_CRYPTO_OPERATION when the source cache is unavailable
- * (policy file missing/unreadable). */
-static CfResult CheckCertsBySource(const RevocationCertView *view, RevocationSource src, int32_t *hitIndex)
+static bool CacheHasSpki(const RevocationCache *cache)
 {
-    *hitIndex = -1;
-    const RevocationCache *cache = RevocationCacheAcquireRead(src);
-    if (cache == NULL) {
-        RevocationCacheReleaseRead(src);
-        if (src == REVOCATION_SOURCE_USER) {
-            LOGW("revocation: user policy unavailable");
-        } else {
-            LOGW("revocation: cloud policy unavailable");
-        }
-        return CF_ERR_CRYPTO_OPERATION;
-    }
-    int32_t index = FindFirstHitByCache(view, cache);
-    RevocationCacheReleaseRead(src);
-    if (index < 0) {
+    return cache != NULL && cache->spkiCount > 0;
+}
+
+static bool CacheHasAki(const RevocationCache *cache)
+{
+    return cache != NULL && cache->akiCount > 0;
+}
+
+/* Derive keys once per certificate and match both sources. A user hit wins
+ * immediately (user policy has priority); otherwise the first cloud hit is
+ * recorded. Derivation failures are returned so the caller can fail closed. */
+static CfResult ScanCertsForRevocation(const RevocationCertView *view,
+    const RevocationCache *userCache, const RevocationCache *cloudCache,
+    bool needSpki, bool needAki, int32_t *userHit, int32_t *cloudHit)
+{
+    if (view == NULL || view->getter == NULL || (!needSpki && !needAki)) {
         return CF_SUCCESS;
     }
-    if (src == REVOCATION_SOURCE_USER) {
-        LOGW("revocation: cert[%d] revoked by user policy", index);
-    } else {
-        LOGW("revocation: cert[%d] revoked by cloud policy", index);
+    for (uint32_t i = 0; i < view->count; i++) {
+        X509 *x509 = view->getter(view->ctx, i);
+        if (x509 == NULL) {
+            continue;
+        }
+        RevocationCertKeys keys = { 0 };
+        CfResult res = DeriveCertKeys(x509, needSpki, needAki, &keys);
+        if (res != CF_SUCCESS) {
+            return res;
+        }
+        if (MatchCertKeys(userCache, &keys)) {
+            *userHit = (int32_t)i;
+            return CF_SUCCESS;
+        }
+        if (*cloudHit < 0 && MatchCertKeys(cloudCache, &keys)) {
+            *cloudHit = (int32_t)i;
+        }
     }
-    *hitIndex = index;
     return CF_SUCCESS;
+}
+
+static void LogNoRevocationHit(const RevocationCache *userCache, const RevocationCache *cloudCache)
+{
+    if (userCache == NULL && cloudCache == NULL) {
+        LOGW("revocation: both policy files missing/unavailable, treat as not revoked");
+        return;
+    }
+    LOGD("revocation: no cert matched, pass");
 }
 
 /* Shared flow for already-parsed certificates exposed through a view: refresh
  * caches on demand, then check the user cache first and fall back to the cloud
  * cache. A policy source whose file is missing/unreadable is treated as
  * unavailable; when neither source can be checked the policy is treated as
- * empty (not revoked) so that callers such as chain validation and CMS
- * verification keep working on devices where the policy files have not been
- * provisioned yet. */
+ * empty (not revoked). Internal per-certificate processing failures (SPKI
+ * encode failure, malformed AKI extension, notBefore parse failure) are
+ * fail-closed. */
 static CfResult CheckParsedX509s(const RevocationCertView *view, int32_t *blockedIndex)
 {
     RefreshIfStale(REVOCATION_SOURCE_CLOUD);
     RefreshIfStale(REVOCATION_SOURCE_USER);
 
-    int32_t hitIndex = -1;
-    CfResult userRes = CheckCertsBySource(view, REVOCATION_SOURCE_USER, &hitIndex);
-    if (userRes == CF_SUCCESS && hitIndex >= 0) {
-        if (blockedIndex != NULL) {
-            *blockedIndex = hitIndex;
-        }
-        return CF_ERR_CERT_REVOKED;
-    }
+    const RevocationCache *userCache = RevocationCacheAcquireRead(REVOCATION_SOURCE_USER);
+    const RevocationCache *cloudCache = RevocationCacheAcquireRead(REVOCATION_SOURCE_CLOUD);
+    bool needSpki = CacheHasSpki(userCache) || CacheHasSpki(cloudCache);
+    bool needAki = CacheHasAki(userCache) || CacheHasAki(cloudCache);
 
-    int32_t cloudHitIndex = -1;
-    CfResult cloudRes = CheckCertsBySource(view, REVOCATION_SOURCE_CLOUD, &cloudHitIndex);
-    if (cloudRes == CF_SUCCESS && cloudHitIndex >= 0) {
-        if (blockedIndex != NULL) {
-            *blockedIndex = cloudHitIndex;
-        }
-        return CF_ERR_CERT_REVOKED;
-    }
-    if (userRes != CF_SUCCESS && cloudRes != CF_SUCCESS) {
-        LOGW("revocation: both policy files missing/unavailable, treat as not revoked");
+    int32_t userHit = -1;
+    int32_t cloudHit = -1;
+    CfResult res = ScanCertsForRevocation(view, userCache, cloudCache, needSpki, needAki,
+        &userHit, &cloudHit);
+
+    RevocationCacheReleaseRead(REVOCATION_SOURCE_CLOUD);
+    RevocationCacheReleaseRead(REVOCATION_SOURCE_USER);
+
+    if (res != CF_SUCCESS) {
+        LOGE("revocation: derive cert keys failed, fail closed, res = %{public}d.", res);
         if (blockedIndex != NULL) {
             *blockedIndex = -1;
         }
-        return CF_SUCCESS;
+        return res;
     }
-    LOGD("revocation: no cert matched, pass");
+
+    int32_t hit = (userHit >= 0) ? userHit : cloudHit;
+    if (hit >= 0) {
+        if (userHit >= 0) {
+            LOGW("revocation: cert[%d] revoked by user policy", hit);
+        } else {
+            LOGW("revocation: cert[%d] revoked by cloud policy", hit);
+        }
+    } else {
+        LogNoRevocationHit(userCache, cloudCache);
+    }
     if (blockedIndex != NULL) {
-        *blockedIndex = -1;
+        *blockedIndex = hit;
     }
-    return CF_SUCCESS;
+    return (hit >= 0) ? CF_ERR_CERT_REVOKED : CF_SUCCESS;
 }
 
 CfResult RevocationCheck(const HcfX509CertificateArray *certs, int32_t *blockedIndex)
@@ -398,9 +441,10 @@ CfResult RevocationCheck(const HcfX509CertificateArray *certs, int32_t *blockedI
 
     X509 **x509s = NULL;
     uint32_t certCount = 0;
-    if (!BuildX509Array(certs, &x509s, &certCount)) {
+    CfResult buildRes = BuildX509Array(certs, &x509s, &certCount);
+    if (buildRes != CF_SUCCESS) {
         LOGE("revocation: build x509 array failed, count=%u", certs->count);
-        return CF_ERR_MALLOC;
+        return buildRes;
     }
     const RevocationCertView view = { .ctx = x509s, .count = certCount, .getter = ArrayCertGetter };
     CfResult result = CheckParsedX509s(&view, blockedIndex);

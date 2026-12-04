@@ -39,15 +39,20 @@ typedef struct x509_st *(*RevocationCertGetter)(const void *ctx, uint32_t index)
 
 /* Check cert chain for revoked certs. blockedIndex initialized to -1 (may be NULL).
  * count==0 returns CF_SUCCESS. Returns CF_SUCCESS/CF_ERR_CERT_REVOKED/
- * CF_ERR_PARAMETER_CHECK/CF_ERR_MALLOC. When both policy files are missing or
- * unavailable the policy is treated as empty and CF_SUCCESS is returned. */
+ * CF_ERR_PARAMETER_CHECK/CF_ERR_MALLOC/CF_ERR_CRYPTO_OPERATION. When both policy
+ * files are missing or unavailable the policy is treated as empty and CF_SUCCESS
+ * is returned. Internal certificate processing failures (SPKI encode failure,
+ * malformed AKI extension, notBefore parse failure, DER conversion failure) are
+ * fail-closed and return CF_ERR_CRYPTO_OPERATION; documented per-cert skips
+ * (no AKI keyIdentifier, non-20-byte keyId) still return CF_SUCCESS. */
 CfResult RevocationCheck(const HcfX509CertificateArray *certs, int32_t *blockedIndex);
 
 /* Check an already-parsed X509 array. Avoids the DER re-encode/re-parse cost of the
  * Hcf-based entry point; intended for callers that already hold X509 objects
  * (chain validator, CMS). Does not take ownership of the X509 objects.
  * Semantics match RevocationCheck: user cache first, then cloud; blockedIndex
- * receives the first matched cert index, or -1 when not revoked. */
+ * receives the first matched cert index, or -1 when not revoked. Internal
+ * per-certificate processing failures are fail-closed (CF_ERR_CRYPTO_OPERATION). */
 CfResult RevocationCheckX509(struct x509_st **x509s, uint32_t count, int32_t *blockedIndex);
 
 /* Generic, zero-copy entry point: checks the certificates exposed by
