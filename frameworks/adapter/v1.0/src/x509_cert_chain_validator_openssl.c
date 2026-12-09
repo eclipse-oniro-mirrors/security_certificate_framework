@@ -236,6 +236,7 @@ static CfResult CheckForceRevocationOnCertsInfo(const CertsInfo *certs, uint32_t
     CfResult revokeRes = RevocationCheckX509View(certs, count, CertsInfoCertGetter, NULL);
     if (revokeRes == CF_ERR_CERT_REVOKED) {
         LOGE("Certificate is force revoked by policy.");
+        revokeRes = CF_ERR_CRYPTO_OPERATION;
     } else if (revokeRes != CF_SUCCESS) {
         LOGE("Force revocation check failed, res = %{public}d.", revokeRes);
     }

@@ -391,17 +391,21 @@ static bool ReadFileToMemory(const char *path, uint8_t **outBuf, uint32_t *outLe
     uint8_t *buf = (uint8_t *)CfMalloc((uint32_t)st.st_size, 0);
     if (buf == NULL) {
         LOGE("revocation: malloc file buf failed, size=%lld", (long long)st.st_size);
-        fclose(fp);
+        (void)fclose(fp);
         return false;
     }
     size_t totalRead = fread(buf, 1, (size_t)st.st_size, fp);
     if (ferror(fp) || totalRead != (size_t)st.st_size) {
         LOGW("revocation: fread %zu/%lld for [%s]", totalRead, (long long)st.st_size, path);
         CF_FREE_PTR(buf);
-        fclose(fp);
+        (void)fclose(fp);
         return false;
     }
-    fclose(fp);
+    if (fclose(fp) != 0) {
+        LOGW("revocation: fclose [%s] failed", path);
+        CF_FREE_PTR(buf);
+        return false;
+    }
     *outBuf = buf;
     *outLen = (uint32_t)totalRead;
     return true;

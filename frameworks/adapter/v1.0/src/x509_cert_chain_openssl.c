@@ -732,6 +732,7 @@ static CfResult ValidateOther(const HcfX509CertChainValidateParams *params, STAC
     if (res != CF_SUCCESS) {
         if (res == CF_ERR_CERT_REVOKED) {
             LOGE("Certificate is force revoked by policy.");
+            res = CF_ERR_CRYPTO_OPERATION;
         } else {
             LOGE("Force revocation check failed, res = %{public}d.", res);
         }
