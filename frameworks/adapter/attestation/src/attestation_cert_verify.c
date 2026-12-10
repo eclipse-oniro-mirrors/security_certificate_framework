@@ -285,7 +285,7 @@ exit:
 static CfResult VerifySubCa(X509 *subCa, const HcfAttestCertVerifyParam *param)
 {
     if (param == NULL || param->snInfos == NULL || param->snInfos->num == 0) {
-        LOGE("snInfos is NULL\n");
+        LOGW("snInfos is NULL\n");
         return CF_SUCCESS;
     }
 

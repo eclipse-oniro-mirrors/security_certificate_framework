@@ -106,9 +106,9 @@ CertValidationResult CertChainValidatorImpl::ValidateCertSync(weak::X509Cert cer
     FreeX509CertValidatorParams(hcfParams);
     if (res != CF_SUCCESS) {
         const char *errMsg = (result.error != nullptr) ? result.error->errorMsg : nullptr;
-        FreeVerifyCertResult(result);
         guard.SetErrorCode(res);
         ANI_LOGE_THROW(res, errMsg != nullptr ? errMsg : "validate cert failed");
+        FreeVerifyCertResult(result);
         return make_holder<VerifyCertResultImpl, CertValidationResult>();
     }
     return make_holder<VerifyCertResultImpl, CertValidationResult>(result.certs);
