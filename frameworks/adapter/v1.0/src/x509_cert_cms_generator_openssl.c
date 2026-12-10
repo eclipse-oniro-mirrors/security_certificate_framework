@@ -1185,7 +1185,7 @@ static int CmsForceRevocationVerifyCb(int ok, X509_STORE_CTX *verifyCtx)
     if (res == CF_ERR_CERT_REVOKED) {
         LOGW("CMS certificate at depth %{public}d is force revoked by policy.",
             X509_STORE_CTX_get_error_depth(verifyCtx));
-        X509_STORE_CTX_set_error(verifyCtx, X509_V_ERR_CERT_REVOKED);
+        X509_STORE_CTX_set_error(verifyCtx, X509_V_ERR_UNSPECIFIED);
         return 0;
     }
     if (res != CF_SUCCESS) {

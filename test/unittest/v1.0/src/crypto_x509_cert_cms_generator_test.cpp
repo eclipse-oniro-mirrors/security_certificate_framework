@@ -2237,7 +2237,7 @@ HWTEST_F(CryptoX509CertCmsGeneratorTest, VerifyRevocation002, TestSize.Level0)
     res = cmsParser->setRawData(cmsParser, &cmsData, CMS_PEM);
     ASSERT_EQ(res, CF_SUCCESS);
     res = cmsParser->verifySignedData(cmsParser, cmsOptions);
-    EXPECT_EQ(res, CF_ERR_CERT_REVOKED);
+    EXPECT_EQ(res, CF_ERR_CRYPTO_OPERATION);
     CfObjDestroy(cmsParser);
     FreeCmsOptions(cmsOptions);
     CleanRevocationState();
@@ -2261,7 +2261,7 @@ HWTEST_F(CryptoX509CertCmsGeneratorTest, VerifyRevocation003, TestSize.Level0)
     res = cmsParser->setRawData(cmsParser, &cmsData, CMS_PEM);
     ASSERT_EQ(res, CF_SUCCESS);
     res = cmsParser->verifySignedData(cmsParser, cmsOptions);
-    EXPECT_EQ(res, CF_ERR_CERT_REVOKED);
+    EXPECT_EQ(res, CF_ERR_CRYPTO_OPERATION);
     CfObjDestroy(cmsParser);
     FreeCmsOptions(cmsOptions);
     CleanRevocationState();
