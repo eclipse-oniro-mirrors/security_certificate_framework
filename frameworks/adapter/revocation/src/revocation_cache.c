@@ -401,11 +401,7 @@ static bool ReadFileToMemory(const char *path, uint8_t **outBuf, uint32_t *outLe
         (void)fclose(fp);
         return false;
     }
-    if (fclose(fp) != 0) {
-        LOGW("revocation: fclose [%s] failed", path);
-        CF_FREE_PTR(buf);
-        return false;
-    }
+    (void)fclose(fp);
     *outBuf = buf;
     *outLen = (uint32_t)totalRead;
     return true;

@@ -691,6 +691,19 @@ static CfResult BuildAndSendOcspRequest(PrepareOcspRequestParams *params, const 
     return CF_SUCCESS;
 }
 
+static int SetConnectBioPort(BIO *bio, const char *port, int ssl)
+{
+    const char *connPort = port;
+    if (connPort == NULL) {
+        if (ssl != 0) {
+            connPort = HTTPS_PORT;
+        } else {
+            connPort = HTTP_PORT;
+        }
+    }
+    return BIO_set_conn_port(bio, connPort);
+}
+
 static BIO *CreateConnectBio(const char *host, const char *port, int ssl)
 {
     BIO *bio = NULL;
@@ -715,6 +728,7 @@ static BIO *CreateConnectBio(const char *host, const char *port, int ssl)
             SSL_CTX_free(sslCtx);
             return NULL;
         }
+        SSL_CTX_free(sslCtx);
     } else {
         bio = BIO_new_connect(host);
     }
@@ -724,24 +738,10 @@ static BIO *CreateConnectBio(const char *host, const char *port, int ssl)
         return bio;
     }
 
-    if (port != NULL) {
-        if (BIO_set_conn_port(bio, port) != 1) {
-            LOGE("Set port failed.");
-            BIO_free_all(bio);
-            return NULL;
-        }
-    } else if (ssl != 0) {
-        if (BIO_set_conn_port(bio, HTTPS_PORT) != 1) {
-            LOGE("Set port failed.");
-            BIO_free_all(bio);
-            return NULL;
-        }
-    } else {
-        if (BIO_set_conn_port(bio, HTTP_PORT) != 1) {
-            LOGE("Set port failed.");
-            BIO_free_all(bio);
-            return NULL;
-        }
+    if (SetConnectBioPort(bio, port, ssl) != 1) {
+        LOGE("Set port failed.");
+        BIO_free_all(bio);
+        return NULL;
     }
     return bio;
 }

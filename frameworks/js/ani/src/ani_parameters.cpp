@@ -215,16 +215,19 @@ bool BuildTrustAnchor(X509TrustAnchor const& param, HcfX509TrustAnchor **anchor)
     }
     if (param.CAPubKey.has_value()) {
         if (!ArrayU8CopyToBlob(param.CAPubKey.value(), &tempAnchor->CAPubKey)) {
+            FreeX509TrustAnchor(tempAnchor, false);
             return false;
         }
     }
     if (param.CASubject.has_value()) {
         if (!ArrayU8CopyToBlob(param.CASubject.value(), &tempAnchor->CASubject)) {
+            FreeX509TrustAnchor(tempAnchor, false);
             return false;
         }
     }
     if (param.nameConstraints.has_value()) {
         if (!ArrayU8CopyToBlob(param.nameConstraints.value(), &tempAnchor->nameConstraints)) {
+            FreeX509TrustAnchor(tempAnchor, false);
             return false;
         }
     }
@@ -369,20 +372,25 @@ bool BuildRevocationCheckParam(optional<RevocationCheckParameter> const& param,
         return false;
     }
     if (!SetOcspRequestExtension(param->ocspRequestExtension, &tempRevocationCheckParam->ocspRequestExtension)) {
+        FreeHcfRevocationCheckParam(tempRevocationCheckParam);
         return false;
     }
     if (param->ocspResponses.has_value()) {
         if (param->ocspResponses.value().empty()) {
+            FreeHcfRevocationCheckParam(tempRevocationCheckParam);
             return false;
         }
         if (!ArrayU8CopyToBlob(param->ocspResponses.value(), &tempRevocationCheckParam->ocspResponses)) {
+            FreeHcfRevocationCheckParam(tempRevocationCheckParam);
             return false;
         }
     }
     if (!SetOptions(param->options, &tempRevocationCheckParam->options)) {
+        FreeHcfRevocationCheckParam(tempRevocationCheckParam);
         return false;
     }
     if (!SetStringRevocationCheckParam(param, &tempRevocationCheckParam)) {
+        FreeHcfRevocationCheckParam(tempRevocationCheckParam);
         return false;
     }
     tempRevocationCheckParam->ocspResponderCert = param->ocspResponderCert.has_value() ?
