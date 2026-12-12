@@ -118,6 +118,9 @@ CfResult ConvertCertToNapiValueEx(napi_env env, HcfX509Certificate **certRef,
     if (status != napi_ok) {
         LOGE("failed to wrap NapiX509Certificate obj!");
         delete x509Cert;
+        /* x509Cert owns cert and certObj, so they are freed by its destructor. */
+        *certRef = nullptr;
+        *certObjRef = nullptr;
         return CF_ERR_NAPI;
     }
 
@@ -126,6 +129,40 @@ CfResult ConvertCertToNapiValueEx(napi_env env, HcfX509Certificate **certRef,
     *certObjRef = nullptr;
     *outValue = instance;
     return CF_SUCCESS;
+}
+
+/*
+ * Transfers ownership of *certRef to a JS certificate object.
+ * On success, *certRef is set to nullptr and the JS object owns the certificate.
+ * On failure, the caller should check whether *certRef is nullptr: if it is nullptr, the
+ * certificate has already been released; otherwise the caller still owns it and must release it.
+ */
+CfResult ConvertOwnedCertToNapiValue(napi_env env, HcfX509Certificate **certRef, napi_value *outValue)
+{
+    if (certRef == nullptr || *certRef == nullptr || outValue == nullptr) {
+        LOGE("ConvertOwnedCertToNapiValue: invalid params.");
+        return CF_INVALID_PARAMS;
+    }
+
+    CfObject *certObj = nullptr;
+    CfResult res = GetCertObject(*certRef, &certObj);
+    if (res != CF_SUCCESS) {
+        LOGE("GetCertObject failed.");
+        return res;
+    }
+
+    res = ConvertCertToNapiValueEx(env, certRef, &certObj, outValue);
+    if (res != CF_SUCCESS) {
+        /* ConvertCertToNapiValueEx clears both references when it has already consumed them. */
+        if (*certRef != nullptr) {
+            CfObjDestroy(*certRef);
+            *certRef = nullptr;
+        }
+        if (certObj != nullptr) {
+            certObj->destroy(&certObj);
+        }
+    }
+    return res;
 }
 
 bool GetArrayCertFromNapiValue(napi_env env, napi_value object, HcfX509CertificateArray *certs, bool allowEmptyFlag)

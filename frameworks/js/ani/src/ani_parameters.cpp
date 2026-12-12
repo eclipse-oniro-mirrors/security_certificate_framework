@@ -566,7 +566,9 @@ void FreeX509CertMatchParams(HcfX509CertMatchParams &hcfParam)
     hcfParam.x509Cert = nullptr;
     CF_FREE_PTR(hcfParam.validDate);
     CF_FREE_PTR(hcfParam.issuer);
-    CF_FREE_PTR(hcfParam.serialNumber);
+    if (hcfParam.serialNumber != nullptr) {
+        CfBlobFree(&hcfParam.serialNumber);
+    }
     CF_FREE_PTR(hcfParam.subject);
     CF_FREE_PTR(hcfParam.publicKey);
     CF_FREE_PTR(hcfParam.publicKeyAlgID);

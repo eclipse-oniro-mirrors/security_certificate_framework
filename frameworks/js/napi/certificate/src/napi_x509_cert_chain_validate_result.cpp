@@ -33,7 +33,7 @@
 namespace OHOS {
 namespace CertFramework {
 
-napi_value BuildX509CertChainValidateResultJS(napi_env env, const HcfX509CertChainValidateResult *result)
+napi_value BuildX509CertChainValidateResultJS(napi_env env, HcfX509CertChainValidateResult *result)
 {
     napi_value trustAnchor = BuildX509TrustAnchorJS(env, result->trustAnchor);
     if (trustAnchor == nullptr) {
@@ -41,8 +41,9 @@ napi_value BuildX509CertChainValidateResultJS(napi_env env, const HcfX509CertCha
         return nullptr;
     }
 
-    napi_value entityCert = ConvertCertToNapiValue(env, result->entityCert);
-    if (entityCert == nullptr) {
+    napi_value entityCert = nullptr;
+    CfResult res = ConvertOwnedCertToNapiValue(env, &result->entityCert, &entityCert);
+    if (res != CF_SUCCESS || entityCert == nullptr) {
         LOGE("entityCert is nullptr");
         return nullptr;
     }

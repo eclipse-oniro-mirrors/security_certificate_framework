@@ -93,6 +93,28 @@ static void DestroyCertChain(CfObjectBase *self)
     CfFree(impl);
 }
 
+static const char *GetCertChainBuildResultClass(void)
+{
+    return "HcfX509CertChainBuildResult";
+}
+
+/*
+ * The build result only owns the container itself. certChain and validateResult are owned by
+ * the caller (or the corresponding JS wrapper) and must be released separately.
+ */
+static void DestroyCertChainBuildResult(CfObjectBase *self)
+{
+    if (self == NULL) {
+        LOGE("Invalid input parameter.");
+        return;
+    }
+    if (!CfIsClassMatch(self, GetCertChainBuildResultClass())) {
+        LOGE("Class is not match.");
+        return;
+    }
+    CfFree((CertChainBuildResultImpl *)self);
+}
+
 static CfResult GetCertList(HcfCertChain *self, HcfX509CertificateArray *out)
 {
     if ((self == NULL) || (out == NULL)) {
@@ -240,8 +262,8 @@ CfResult HcfCertChainBuildResultCreate(
     implCertChain->base.toString = ToString;
     implCertChain->base.hashCode = HashCode;
     implCertChain->spiObj = spiObj;
-    impl->base.base.destroy = DestroyCertChain;
-    impl->base.base.getClass = GetCertChainClass;
+    impl->base.base.destroy = DestroyCertChainBuildResult;
+    impl->base.base.getClass = GetCertChainBuildResultClass;
     impl->base.certChain = (HcfCertChain *)implCertChain;
 
     *returnObj = (HcfX509CertChainBuildResult *)impl;

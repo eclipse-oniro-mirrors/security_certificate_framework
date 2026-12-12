@@ -947,6 +947,40 @@ HWTEST_F(CryptoX509CertChainTestPart2, HcfCertChainBuildResultCreateTest001, Tes
     FreeX509CertMatchParamsData(&inParams.validateParameters);
 }
 
+HWTEST_F(CryptoX509CertChainTestPart2, HcfCertChainBuildResultDestroyTest001, TestSize.Level0)
+{
+    CF_LOG_I("HcfCertChainBuildResultDestroyTest001");
+    HcfX509CertChainBuildParameters inParams;
+    (void)memset_s(&inParams, sizeof(HcfX509CertChainBuildParameters), 0, sizeof(HcfX509CertChainBuildParameters));
+    HcfX509CertChainBuildResult *returnObj = nullptr;
+    CfEncodingBlob inStream = { 0 };
+    inStream.data = reinterpret_cast<uint8_t *>(const_cast<char *>(g_testSelfSignedCaCertValid));
+    inStream.encodingFormat = CF_FORMAT_PEM;
+    inStream.len = strlen(g_testSelfSignedCaCertValid) + 1;
+
+    BuildX509CertMatchParamsData(&inStream, NULL, &inParams.validateParameters);
+    inParams.maxlength = 100;
+
+    CfBlob issue;
+    issue.data = const_cast<uint8_t *>(g_testIssuerValid);
+    issue.size = sizeof(g_testIssuerValid);
+    inParams.certMatchParameters.issuer = &issue;
+    inParams.certMatchParameters.minPathLenConstraint = -1;
+
+    CfResult result = HcfCertChainBuildResultCreate(&inParams, &returnObj);
+    ASSERT_EQ(result, CF_SUCCESS);
+    ASSERT_NE(returnObj, nullptr);
+    ASSERT_NE(returnObj->certChain, nullptr);
+    EXPECT_STREQ(returnObj->base.getClass(), "HcfX509CertChainBuildResult");
+
+    /* The build result container does not own certChain/validateResult. */
+    CfObjDestroy(returnObj->certChain);
+    returnObj->certChain = nullptr;
+    CfObjDestroy(returnObj);  // Must not trigger DestroyCertChain or access out-of-bounds memory.
+
+    FreeX509CertMatchParamsData(&inParams.validateParameters);
+}
+
 HWTEST_F(CryptoX509CertChainTestPart2, HcfX509CreateTrustAnchorWithKeyStoreFuncTest001, TestSize.Level0)
 {
     CF_LOG_I("HcfX509CreateTrustAnchorWithKeyStoreFuncTest001");

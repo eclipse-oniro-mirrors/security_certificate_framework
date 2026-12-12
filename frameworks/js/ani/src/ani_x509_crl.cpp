@@ -184,6 +184,7 @@ X509CRLEntry X509CRLImpl::GetRevokedCert(array_view<uint8_t> serialNumber)
     }
     HcfX509CrlEntry *crlEntry = nullptr;
     CfResult res = this->x509Crl_->getRevokedCert(this->x509Crl_, &serialNumberBlob, &crlEntry);
+    CfBlobDataFree(&serialNumberBlob);
     if (res != CF_SUCCESS) {
         ANI_LOGE_THROW(res, "get revoked cert failed!");
         return make_holder<X509CRLEntryImpl, X509CRLEntry>();
