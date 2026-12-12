@@ -93,7 +93,7 @@ static bool GetCAPubKey(napi_env env, napi_value arg, CfBlob *&out)
     return true;
 }
 
-napi_value BuildX509TrustAnchorJS(napi_env env, const HcfX509TrustAnchor *trustAnchor)
+napi_value BuildX509TrustAnchorJS(napi_env env, HcfX509TrustAnchor *trustAnchor)
 {
     if (trustAnchor == nullptr) {
         LOGE("input param invalid!");
@@ -101,6 +101,10 @@ napi_value BuildX509TrustAnchorJS(napi_env env, const HcfX509TrustAnchor *trustA
     }
     napi_value instance = nullptr;
     napi_create_object(env, &instance);
+    if (instance == nullptr) {
+        LOGE("create trust anchor obj failed!");
+        return nullptr;
+    }
     if (trustAnchor->CAPubKey != nullptr) {
         napi_value CAPubKey = ConvertBlobToUint8ArrNapiValue(env, trustAnchor->CAPubKey);
         if (CAPubKey == nullptr) {
@@ -120,8 +124,9 @@ napi_value BuildX509TrustAnchorJS(napi_env env, const HcfX509TrustAnchor *trustA
     }
 
     if (trustAnchor->CACert != nullptr) {
-        napi_value CACert = ConvertCertToNapiValue(env, trustAnchor->CACert);
-        if (CACert == nullptr) {
+        napi_value CACert = nullptr;
+        CfResult res = ConvertOwnedCertToNapiValue(env, &trustAnchor->CACert, &CACert);
+        if (res != CF_SUCCESS || CACert == nullptr) {
             LOGE("CA cert convert failed!");
             return nullptr;
         }

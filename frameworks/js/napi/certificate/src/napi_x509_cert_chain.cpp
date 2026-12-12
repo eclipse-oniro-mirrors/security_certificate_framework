@@ -75,20 +75,24 @@ struct CreatePkcs12Ctx {
 };
 
 struct CfCtx {
-    AsyncCtx async;
-    napi_ref cfRef = nullptr;
-    napi_ref certChainValidateParamsRef = nullptr;
-    NapiX509CertChain *certChainClass = nullptr;
-    HcfCertChain *certChain = nullptr;
-    CfEncodingBlob *encodingBlob = nullptr;
-    HcfX509CertChainValidateParams params;
-    HcfX509CertChainValidateResult result;
-    HcfX509CertChainBuildParameters *buildParams = nullptr;
-    HcfX509CertChainBuildResult *buildResult = nullptr;
-    CfBlob *keyStore = nullptr;
-    CfBlob *pwd = nullptr;
-    HcfX509TrustAnchorArray *trustAnchorArray = nullptr;
+    AsyncCtx async;                                         // Shared by all NAPI entries using CfCtx
+    napi_ref cfRef = nullptr;                               // NapiX509CertChain::Validate
+    napi_ref certChainValidateParamsRef = nullptr;          // NapiX509CertChain::Validate
+    NapiX509CertChain *certChainClass = nullptr;            // NapiX509CertChain::Validate
+    HcfCertChain *certChain = nullptr;                      // NapiCreateX509CertChain / NapiX509CertChain::Validate
+    CfEncodingBlob *encodingBlob = nullptr;                 // NapiCreateX509CertChain
+    HcfX509CertChainValidateParams params;                  // NapiX509CertChain::Validate
+    HcfX509CertChainValidateResult result;                  // NapiX509CertChain::Validate
+    HcfX509CertChainBuildParameters *buildParams = nullptr; // NapiBuildX509CertChain
+    HcfX509CertChainBuildResult *buildResult = nullptr;     // NapiBuildX509CertChain
+    bool buildResultCertChainWrapped = false;               // NapiBuildX509CertChain
+    CfBlob *keyStore = nullptr;                             // NapiCreateTrustAnchorsWithKeyStore
+    CfBlob *pwd = nullptr;                                  // NapiCreateTrustAnchorsWithKeyStore
+    HcfX509TrustAnchorArray *trustAnchorArray = nullptr;    // NapiCreateTrustAnchorsWithKeyStore
 };
+
+static void FreeHcfX509CertChainBuildParameters(HcfX509CertChainBuildParameters *param);
+static void FreeCertChainBuildResult(HcfX509CertChainBuildResult *&buildResult, bool certChainWrapped);
 
 NapiX509CertChain::NapiX509CertChain(HcfCertChain *certChain)
 {
@@ -99,17 +103,6 @@ NapiX509CertChain::~NapiX509CertChain()
 {
     CfObjDestroy(this->certChain_);
     this->certChain_ = nullptr;
-}
-
-NapiX509CertChainBulidResult::NapiX509CertChainBulidResult(HcfX509CertChainBuildResult *buildResult)
-{
-    this->buildResult_ = buildResult;
-}
-
-NapiX509CertChainBulidResult::~NapiX509CertChainBulidResult()
-{
-    CfObjDestroy(this->buildResult_);
-    this->buildResult_ = nullptr;
 }
 
 static CfCtx *BuildCertChainContext()
@@ -129,14 +122,51 @@ static CfCtx *BuildCertChainContext()
     return context;
 }
 
+static void FreeCertChainBuildResult(HcfX509CertChainBuildResult *&buildResult, bool certChainWrapped)
+{
+    if (buildResult == nullptr) {
+        return;
+    }
+    if (!certChainWrapped && (buildResult->certChain != nullptr)) {
+        CfObjDestroy(buildResult->certChain);
+    }
+    buildResult->certChain = nullptr;
+    /*
+     * Converted entityCert/trustAnchor->CACert pointers have been cleared by the JS conversion;
+     * any pointer still present was not transferred and must be destroyed here.
+     */
+    FreeX509CertChainValidateResult(buildResult->validateResult, true);
+    CfObjDestroy(buildResult);
+    buildResult = nullptr;
+}
+
+/*
+ * Release order follows the NAPI entries that use CfCtx. A context only serves one entry,
+ * so the blocks below are mutually exclusive in practice.
+ */
 static void DeleteCertChainContext(napi_env env, CfCtx *&context, bool freeCertFlag = false)
 {
     if (context == nullptr) {
         return;
     }
 
+    /* Common async fields shared by all entries. */
     FreeAsyncContext(env, context->async);
 
+    /*
+     * NapiCreateX509CertChain(inStream): the encoding blob is only used while creating the chain.
+     * context->certChain itself is owned by the JS wrapper after a successful create.
+     */
+    if (context->encodingBlob != nullptr) {
+        CfEncodingBlobDataFree(context->encodingBlob);
+        CF_FREE_PTR(context->encodingBlob);
+    }
+
+    /*
+     * NapiX509CertChain::Validate(): cfRef keeps |this| alive, certChainValidateParamsRef keeps the
+     * JS parameters alive, and params/result are the parsed input and output of validate().
+     * context->certChain is borrowed from |this| and must not be destroyed here.
+     */
     if (context->cfRef != nullptr) {
         napi_delete_reference(env, context->cfRef);
         context->cfRef = nullptr;
@@ -145,20 +175,20 @@ static void DeleteCertChainContext(napi_env env, CfCtx *&context, bool freeCertF
         napi_delete_reference(env, context->certChainValidateParamsRef);
         context->certChainValidateParamsRef = nullptr;
     }
-
-    if (context->encodingBlob != nullptr) {
-        CfEncodingBlobDataFree(context->encodingBlob);
-        CF_FREE_PTR(context->encodingBlob);
-    }
-
-    FreeTrustAnchorArray(context->trustAnchorArray, freeCertFlag);
     FreeX509CertChainValidateParams(context->params);
     FreeX509CertChainValidateResult(context->result, freeCertFlag);
 
+    /* NapiBuildX509CertChain(): build parameters and the build result. */
+    if (context->buildParams != nullptr) {
+        FreeHcfX509CertChainBuildParameters(context->buildParams);
+        context->buildParams = nullptr;
+    }
+    FreeCertChainBuildResult(context->buildResult, context->buildResultCertChainWrapped);
+
+    /* NapiCreateTrustAnchorsWithKeyStore(): keyStore, pwd and the generated trust anchor array. */
     CfBlobClearAndFree(&(context->keyStore));
-    CfBlobDataClearAndFree(context->pwd);
-    CfFree(context->pwd);
-    context->pwd = nullptr;
+    CfBlobClearAndFree(&(context->pwd));
+    FreeTrustAnchorArray(context->trustAnchorArray, freeCertFlag);
 
     CF_FREE_PTR(context);
 }
@@ -167,8 +197,15 @@ static napi_value CreateCertChainJSInstance(napi_env env)
 {
     napi_value constructor = nullptr;
     napi_value instance = nullptr;
-    napi_get_reference_value(env, NapiX509CertChain::classRef_, &constructor);
-    napi_new_instance(env, constructor, 0, nullptr, &instance);
+    if (napi_get_reference_value(env, NapiX509CertChain::classRef_, &constructor) != napi_ok ||
+        constructor == nullptr) {
+        LOGE("get cert chain constructor failed!");
+        return nullptr;
+    }
+    if (napi_new_instance(env, constructor, 0, nullptr, &instance) != napi_ok) {
+        LOGE("create cert chain instance failed!");
+        return nullptr;
+    }
     return instance;
 }
 
@@ -219,9 +256,23 @@ static void BuildX509CertChainExecute(napi_env env, void *data)
     }
 }
 
-static napi_value BuildCreateInstance(napi_env env, HcfCertChain *certChain)
+/*
+ * certChainConsumed reports whether certChain is no longer owned by the caller:
+ * - napi_wrap succeeded: the JS wrapper owns it and will destroy it on GC;
+ * - napi_wrap failed: the temporary NapiX509CertChain is deleted here and its
+ *   destructor destroys certChain.
+ * It stays false when creating the JS instance or allocating NapiX509CertChain fails,
+ * so the caller keeps ownership and can still release it.
+ */
+static napi_value BuildCreateInstance(napi_env env, HcfCertChain *certChain, bool &certChainConsumed)
 {
+    certChainConsumed = false;
     napi_value instance = CreateCertChainJSInstance(env);
+    if (instance == nullptr) {
+        LOGE("create cert chain instance failed!");
+        return nullptr;
+    }
+
     NapiX509CertChain *napiObject = new (std::nothrow) NapiX509CertChain(certChain);
     if (napiObject == nullptr) {
         LOGE("new napi object failed.");
@@ -238,8 +289,10 @@ static napi_value BuildCreateInstance(napi_env env, HcfCertChain *certChain)
     if (status != napi_ok) {
         NAPI_LOG_THROW(env, CF_ERR_NAPI, "failed to wrap obj!");
         delete napiObject;
+        certChainConsumed = true;
         return nullptr;
     }
+    certChainConsumed = true;
     return instance;
 }
 
@@ -252,12 +305,15 @@ static void CreateCertChainComplete(napi_env env, napi_status status, void *data
         return;
     }
 
-    napi_value instance = BuildCreateInstance(env, context->certChain);
+    bool certChainConsumed = false;
+    napi_value instance = BuildCreateInstance(env, context->certChain, certChainConsumed);
     if (instance == nullptr) {
         context->async->errCode = CF_ERR_MALLOC;
         context->async->errMsg = "Failed to create napi cert chain class";
         LOGE("Failed to create napi cert chain class");
-        CfObjDestroy(context->certChain);
+        if (!certChainConsumed) {
+            CfObjDestroy(context->certChain);
+        }
         context->certChain = nullptr;
     }
     ReturnJSResult(env, context->async, instance);
@@ -267,22 +323,29 @@ static void CreateCertChainComplete(napi_env env, napi_status status, void *data
 static napi_value BuildCreateInstanceByBulidRlt(napi_env env, CfCtx *ctx)
 {
     napi_value returnValue = nullptr;
-    napi_create_object(env, &returnValue);
-    if (ctx->buildResult != nullptr) {
-        napi_value insCertChain = BuildCreateInstance(env, ctx->buildResult->certChain);
-        if (insCertChain == nullptr) {
-            LOGE("Build cert chain instance failed!");
-            return nullptr;
-        }
-        napi_set_named_property(env, returnValue, CERT_CHAIN_BUILD_RESULT_TAG_CERTCHAIN.c_str(), insCertChain);
-
-        napi_value insValitateRes = BuildX509CertChainValidateResultJS(env, &(ctx->buildResult->validateResult));
-        if (insValitateRes == nullptr) {
-            LOGE("Build cert validate result failed!");
-            return nullptr;
-        }
-        napi_set_named_property(env, returnValue, CERT_CHAIN_BUILD_RESULT_TAG_VALIDATERESULT.c_str(), insValitateRes);
+    if (napi_create_object(env, &returnValue) != napi_ok) {
+        LOGE("Create return object failed!");
+        return nullptr;
     }
+    if (ctx->buildResult == nullptr) {
+        return returnValue;
+    }
+
+    /* Build the validation result first: if it fails, certChain has not been transferred to JS. */
+    napi_value insValitateRes = BuildX509CertChainValidateResultJS(env, &(ctx->buildResult->validateResult));
+    if (insValitateRes == nullptr) {
+        LOGE("Build cert validate result failed!");
+        return nullptr;
+    }
+    napi_set_named_property(env, returnValue, CERT_CHAIN_BUILD_RESULT_TAG_VALIDATERESULT.c_str(), insValitateRes);
+
+    napi_value insCertChain = BuildCreateInstance(env, ctx->buildResult->certChain,
+        ctx->buildResultCertChainWrapped);
+    if (insCertChain == nullptr) {
+        LOGE("Build cert chain instance failed!");
+        return nullptr;
+    }
+    napi_set_named_property(env, returnValue, CERT_CHAIN_BUILD_RESULT_TAG_CERTCHAIN.c_str(), insCertChain);
 
     return returnValue;
 }
@@ -301,9 +364,6 @@ static void BuildX509CertChainComplete(napi_env env, napi_status status, void *d
         context->async->errCode = CF_ERR_MALLOC;
         context->async->errMsg = "Failed to create napi cert chain class";
         LOGE("Failed to create napi cert chain class");
-        CfObjDestroy(context->buildResult->certChain);
-        context->buildResult->certChain = nullptr;
-        context->certChain = nullptr;
     }
     ReturnJSResult(env, context->async, instance);
     DeleteCertChainContext(env, context);
@@ -479,9 +539,12 @@ static napi_value CreateX509CertChainByArray(napi_env env, napi_value param)
         napi_throw(env, CertGenerateBusinessError(env, res, "create cert chain by arr failed!"));
         return nullptr;
     }
-    napi_value instance = BuildCreateInstance(env, certChain);
+    bool certChainConsumed = false;
+    napi_value instance = BuildCreateInstance(env, certChain, certChainConsumed);
     if (instance == nullptr) {
-        CfObjDestroy(certChain);
+        if (!certChainConsumed) {
+            CfObjDestroy(certChain);
+        }
         certChain = nullptr;
         CF_FREE_PTR(certs.data);
         NAPI_LOG_THROW(env, CF_ERR_MALLOC, "build create instance failed!");
@@ -1938,43 +2001,6 @@ napi_value NapiX509CertChain::ConvertToJsCertChain(napi_env env)
 napi_value NapiX509CertChainBulidResult::Constructor(napi_env env, napi_callback_info info)
 {
     return CertChainConstructor(env, info);
-}
-
-napi_value NapiX509CertChainBulidResult::ConvertToJsBuildResult(napi_env env)
-{
-    napi_value instance;
-    napi_value constructor = nullptr;
-    napi_get_reference_value(env, classRef_, &constructor);
-    napi_new_instance(env, constructor, 0, nullptr, &instance);
-
-    if (this->buildResult_ != nullptr && this->buildResult_->certChain != nullptr) {
-        NapiX509CertChain *napiObject = new (std::nothrow) NapiX509CertChain(this->buildResult_->certChain);
-        if (napiObject == nullptr) {
-            LOGE("new napi object failed.");
-            return nullptr;
-        }
-        napi_value certChain = napiObject->ConvertToJsCertChain(env);
-        napi_status status = napi_wrap(
-            env, certChain, napiObject,
-            [](napi_env env, void *data, void *hint) {
-                NapiX509CertChain *napiObject = static_cast<NapiX509CertChain *>(data);
-                delete napiObject;
-                return;
-            },
-            nullptr, nullptr);
-        if (status != napi_ok) {
-            LOGE("failed to wrap certChain obj!");
-            delete napiObject;
-            return nullptr;
-        }
-        napi_set_named_property(env, instance, "certChain", certChain);
-    }
-
-    if (this->buildResult_ != nullptr) {
-        napi_value validateResult = BuildX509CertChainValidateResultJS(env, &(this->buildResult_->validateResult));
-        napi_set_named_property(env, instance, "validateResult", validateResult);
-    }
-    return instance;
 }
 
 void NapiX509CertChain::DefineX509CertChainJsClass(napi_env env, napi_value exports)

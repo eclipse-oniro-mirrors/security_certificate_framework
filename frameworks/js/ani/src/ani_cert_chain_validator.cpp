@@ -62,10 +62,22 @@ void CertChainValidatorImpl::ValidateSync(CertChainData const& certChain)
     }
     CfBlob blob = {};
     ArrayU8ToDataBlob(certChain.data, blob);
+    if (certChain.count < 0) {
+        guard.SetErrorCode(CF_INVALID_PARAMS);
+        ANI_LOGE_THROW(CF_INVALID_PARAMS, "invalid cert chain count!");
+        return;
+    }
+    /*
+     * Keep the historical truncation behavior for compatibility. Only make the
+     * narrowing explicit and emit a warning when the value is out of range.
+     */
+    if ((certChain.count == 0) || (certChain.count > UINT8_MAX)) {
+        LOGW("cert chain count %{public}d is out of the expected range and will be truncated.", certChain.count);
+    }
     HcfCertChainData certChainData = {
         .data = blob.data,
         .dataLen = blob.size,
-        .count = certChain.count,
+        .count = static_cast<uint8_t>(certChain.count),
         .format = static_cast<CfEncodingFormat>(certChain.encodingFormat.get_value()),
     };
     CfResult res = this->certChainValidator_->validate(this->certChainValidator_, &certChainData);

@@ -121,15 +121,23 @@ void DataBlobToArrayU8(const CfBlob &blob, array<uint8_t> &arr)
 template<typename T>
 bool ArrayU8ToBigInteger(const T &arr, CfBlob &bigint, bool isReverse /* = false */)
 {
-    if (arr.empty()) {
+    if (arr.empty() || (arr.size() > UINT32_MAX)) {
         return false;
     }
     uint8_t sign = arr.back() >> (sizeof(uint8_t) * 8 - 1);
     if (sign != 0) { // not support negative of big integer
         return false;
     }
-    bigint.data = arr.data();
-    bigint.size = arr.size();
+    uint8_t *data = static_cast<uint8_t *>(CfMalloc(static_cast<uint32_t>(arr.size()), 0));
+    if (data == nullptr) {
+        return false;
+    }
+    if (memcpy_s(data, arr.size(), arr.data(), arr.size()) != EOK) {
+        CF_FREE_PTR(data);
+        return false;
+    }
+    bigint.data = data;
+    bigint.size = static_cast<uint32_t>(arr.size());
     if (bigint.size > 1 && bigint.data[bigint.size - 1] == 0) { // remove the sign bit of big integer
         bigint.size--;
     }
@@ -159,9 +167,11 @@ bool ArrayU8ToCrlNumber(const array<uint8_t> &arr, CfBlob &crlNum)
     size_t size = ((bigint.size + 7) / 8) * 8; // the crl number is aligned to 8 bytes
     uint8_t *data = static_cast<uint8_t *>(CfMalloc(size, 0));
     if (data == nullptr) {
+        CfBlobDataFree(&bigint);
         return false;
     }
     (void)memcpy_s(data, size, bigint.data, bigint.size); // size >= bigint.size
+    CfBlobDataFree(&bigint);
     crlNum.data = data;
     crlNum.size = size;
     return true;

@@ -27,7 +27,7 @@
 namespace OHOS {
 namespace CertFramework {
 
-napi_value BuildX509CertChainValidateResultJS(napi_env env, const HcfX509CertChainValidateResult *param);
+napi_value BuildX509CertChainValidateResultJS(napi_env env, HcfX509CertChainValidateResult *param);
 void FreeX509CertChainValidateResult(HcfX509CertChainValidateResult &param, bool freeCertFlag = false);
 
 CfResult BuildVerifyCertResultJS(napi_env env, HcfCertVerifyResult *result,

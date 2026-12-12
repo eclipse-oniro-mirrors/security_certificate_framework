@@ -45,6 +45,10 @@ struct HcfCertChain {
 };
 
 typedef struct HcfX509CertChainBuildResult HcfX509CertChainBuildResult;
+/*
+ * The build result only owns its own container. certChain and validateResult are owned by the
+ * caller and must be released separately.
+ */
 struct HcfX509CertChainBuildResult {
     CfObjectBase base;
     HcfCertChain *certChain;
@@ -68,6 +72,28 @@ extern "C" {
 CfResult HcfCertChainCreate(
     const CfEncodingBlob *inStream, const HcfX509CertificateArray *inCerts, HcfCertChain **returnObj);
 
+/**
+ * @brief Build a certificate chain and return the build result object.
+ *
+ * @note Ownership of the returned object:
+ * - The build result owns only its own container. CfObjDestroy(*returnObj) does not release
+ *   certChain or validateResult.
+ * - (*returnObj)->certChain is an independent HcfCertChain object owned by the caller. Release
+ *   it with CfObjDestroy() after use, or set the field to NULL if its ownership has been
+ *   transferred to another wrapper.
+ * - (*returnObj)->validateResult is filled by (*returnObj)->certChain->validate() and is owned
+ *   by the caller. Release every field that is still non-NULL before releasing the build result:
+ *   entityCert and trustAnchor->CACert with CfObjDestroy(), and trustAnchor->CAPubKey/CASubject/
+ *   nameConstraints with CfBlobFree(). trustAnchor itself is a separately allocated struct and
+ *   must also be released with CfFree(). Set a field to NULL if its ownership has already been
+ *   transferred elsewhere.
+ * - Call CfObjDestroy(*returnObj) to release the build result container after the fields above
+ *   have been released or detached.
+ *
+ * @param inParams Build parameters. Must not be NULL.
+ * @param returnObj Output build result. Must not be NULL.
+ * @return CF_SUCCESS on success, or an error code.
+ */
 CfResult HcfCertChainBuildResultCreate(
     const HcfX509CertChainBuildParameters *inParams, HcfX509CertChainBuildResult **returnObj);
 

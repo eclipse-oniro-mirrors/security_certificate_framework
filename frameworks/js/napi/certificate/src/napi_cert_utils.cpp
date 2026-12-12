@@ -812,7 +812,13 @@ bool GetCertChainFromValue(napi_env env, napi_value obj, HcfCertChainData **cert
         *certChainData = nullptr;
         return false;
     }
-    napi_get_value_uint32(env, certCount, reinterpret_cast<uint32_t *>(&(*certChainData)->count));
+    /* Read into a temporary value: napi_get_value_uint32 writes 4 bytes but count is 1 byte. */
+    uint32_t count = 0;
+    (void)napi_get_value_uint32(env, certCount, &count);
+    if (count > UINT8_MAX) {
+        LOGW("cert chain count %{public}u exceeds UINT8_MAX and will be truncated.", count);
+    }
+    (*certChainData)->count = static_cast<uint8_t>(count);
 
     napi_value format = nullptr;
     status = napi_get_named_property(env, obj, CERT_TAG_ENCODING_FORMAT.c_str(), &format);

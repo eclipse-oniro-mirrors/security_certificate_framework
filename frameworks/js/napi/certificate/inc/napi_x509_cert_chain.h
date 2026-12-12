@@ -49,21 +49,10 @@ private:
 
 class NapiX509CertChainBulidResult {
 public:
-    explicit NapiX509CertChainBulidResult(HcfX509CertChainBuildResult *buildResult);
-    ~NapiX509CertChainBulidResult();
-
     static napi_value Constructor(napi_env env, napi_callback_info info);
     static void DefineX509CertChainBuildResultJsClass(napi_env env, napi_value exports);
-    napi_value ConvertToJsBuildResult(napi_env env);
-    HcfX509CertChainBuildResult *GetCertChainBuildResult()
-    {
-        return buildResult_;
-    }
 
     static thread_local napi_ref classRef_;
-
-private:
-    HcfX509CertChainBuildResult *buildResult_ = nullptr;
 };
 } // namespace CertFramework
 } // namespace OHOS
