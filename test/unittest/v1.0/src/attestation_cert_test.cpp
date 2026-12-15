@@ -2368,4 +2368,133 @@ HWTEST_F(CfAttestationTest, CfAttestationTest042, TestSize.Level0)
     remove(caFilePath);
 }
 
+const char *EXPIRED_ROOT_CA = "-----BEGIN CERTIFICATE-----\n"
+    "MIIC4DCCAcigAwIBAgIBAjANBgkqhkiG9w0BAQsFADAfMR0wGwYDVQQDDBRURVNU\n"
+    "IEVYUElSRUQgUk9PVCBDQTAiGA8yMDIwMDEwMTAwMDAwMFoYDzIwMjEwMTAxMDAw\n"
+    "MDAwWjAfMR0wGwYDVQQDDBRURVNUIEVYUElSRUQgUk9PVCBDQTCCASIwDQYJKoZI\n"
+    "hvcNAQEBBQADggEPADCCAQoCggEBANXS7lnpmPwWFFlxDhOEjN1c8tgRxFT9K0wZ\n"
+    "FgHm76D3wyNuBEL+33ahvXHT7TTsoWTP0CL+DCKG0KddRchLTma+fGG2chHxFaSh\n"
+    "GfNjL34BBIfGZgKSHc07FkbFIq63B5h0q+YWktVw74rq6AX4TuRGHgkhWbFordxF\n"
+    "kyClfksjGYikXdLh9k6/qmUnjRHJ7RtUXq5hu7sYtxAtVkrNlDbkRsNo00RncFsi\n"
+    "neFMAucAnEiBtc/UHK9bBIw/9GTvOIQER29CYLy3IzjKEMwoL8k2OJXc0lSzRQcy\n"
+    "ZayR7chdH8u+cD1VNe6TL82SgZ4ww74Wn6kQEjdKvdtYIjEKUTsCAwEAAaMjMCEw\n"
+    "DwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8EBAMCAQYwDQYJKoZIhvcNAQELBQAD\n"
+    "ggEBAKo+MnaoO17S868S+E9lY4v67nD6n44VCiig0yJ2xtvrqnXNo39ep7IQOB+u\n"
+    "mopVu9RqlTF6QkSPKvcKYsI/8RVaI7kAsU4yu0KDqi4+hHfsaVIpAHzlrktPjEUW\n"
+    "mloP8CYXMDUhdxu0laLhUYF6AUxD1Mw17oxKy+iKty4LqF3NYKs3js3j2GExpxPo\n"
+    "BBNsCS1zcE+SsMC2FIcoVLwvEGMOsm08FCuH6Q8PSisC/FW5jqPxHaUV+4s4Hc1J\n"
+    "PIiMUGTrKeE+Opw/VlteBl9p55hpjK7OVv7FXyw9e0d6Bb+l0MZWqDz1mJGzRnKS\n"
+    "ka026F9g7i8AYJQBxzNiw0teb54=\n"
+    "-----END CERTIFICATE-----";
+
+const char *EXPIRED_SUB_CA_CERT = "-----BEGIN CERTIFICATE-----\n"
+    "MIIC3zCCAcegAwIBAgIBAjANBgkqhkiG9w0BAQsFADAfMR0wGwYDVQQDDBRURVNU\n"
+    "IEVYUElSRUQgUk9PVCBDQTAiGA8yMDIwMDEwMTAwMDAwMFoYDzIwMjEwMTAxMDAw\n"
+    "MDAwWjAeMRwwGgYDVQQDDBNURVNUIEVYUElSRUQgU1VCIENBMIIBIjANBgkqhkiG\n"
+    "9w0BAQEFAAOCAQ8AMIIBCgKCAQEA4aWLvgePz9YjC4ePZIC3nM5Kc9nC5Ald2Rq4\n"
+    "Rr81BY7xK1YiyuqAY5Dm1jMVpGPLXUJbsMaTe3DHj0mRCDCJ8sGhZQ6ODlamh9xO\n"
+    "vZxth/R5f1a2sc6W4RRlMx3Es5Th3Me2mG+rKo44/RbxuN15S+DHh86lKxhrTcpW\n"
+    "sRlFJO12WAmlHCeBE4D4aS9lXlq64tvXSkBgUCLPbgbTXUEeZXkLRE6H7fZz997+\n"
+    "aD849ZOW3WHMPqwQSBA7ZqdRwakE+w4dfheyKnWxEk57BiV99ef3lpKL30s+DUBt\n"
+    "oKvbtK7WIofMW7iIvntp9wr0BgpXJWPNd9StkVul7SfY8KrcUwIDAQABoyMwITAP\n"
+    "BgNVHRMBAf8EBTADAQH/MA4GA1UdDwEB/wQEAwIBBjANBgkqhkiG9w0BAQsFAAOC\n"
+    "AQEAcjWDaDPcBUzhwaomKcgPQdO8f+N/WFQ+N5XhAAi/A8yyZ+wubfyYgANhAL8M\n"
+    "8ANM/JKqshvcm3Pbjl1biFxpGv4L7EiUVgPJXkRldFWgDqRRl/Ju5IR+pGrEPelS\n"
+    "tEeHTpvIF/pDJp1V3WmcwTdkvyOneoSEFp5MJ/iqm06auInaiCbwFNWA5HnRehAB\n"
+    "Tu/T15L7QbxxjTnKTFSHVIpwUlnnRhGwmK43WJKf++4YDHryacnkWDXvC/xFrZyN\n"
+    "+XIBoRhbMi2t5VJ5S9IP4D42RFLDikB6r16Ps1ObrVyVVtWG9QueDpT8pVFsVehJ\n"
+    "dxtOcErSeoaQ/QlV9C+wuR/PcA==\n"
+    "-----END CERTIFICATE-----";
+
+const char *EXPIRED_APP_CERT = "-----BEGIN CERTIFICATE-----\n"
+    "MIIC2DCCAcCgAwIBAgIBAzANBgkqhkiG9w0BAQsFADAeMRwwGgYDVQQDDBNURVNU\n"
+    "IEVYUElSRUQgU1VCIENBMCIYDzIwMjAwMTAxMDAwMDAwWhgPMjAyMTAxMDEwMDAw\n"
+    "MDBaMBsxGTAXBgNVBAMMEFRFU1QgRVhQSVJFRCBBUFAwggEiMA0GCSqGSIb3DQEB\n"
+    "AQUAA4IBDwAwggEKAoIBAQCqKVyvPEelgCd5QTGx0wu9Hzg20AobRduuKiRewb4k\n"
+    "L9705eQRjlaEz26iB5Z2JuA/z1CfSCldbwzoAblgtE5Q7E9DpsriO7ACewAm483H\n"
+    "zdWFu1RT0sW0p3P1WJeiSG0Za51PhzVmW3023gb+83qXU0Fr2yGWWi9amkgrxNBw\n"
+    "qYt2Zn7Q1uTy5RSM/C4CvGmE9XY4TB7VyWXD0CMsdzJI3tTgeuabvrRaKS75VcjL\n"
+    "iJanvKd6bD4NRIElv9tfdD1M1utpfATzrOhWL5UKU+f7nG2gONBihHvJxIaGO/9z\n"
+    "BuidaheOdIRGjz0XIRPUiGy6E4gnz7XrO0q0TN9Zq8N1AgMBAAGjIDAeMAwGA1Ud\n"
+    "EwEB/wQCMAAwDgYDVR0PAQH/BAQDAgWgMA0GCSqGSIb3DQEBCwUAA4IBAQCGKWkV\n"
+    "+CCFlTarkxYCW4a5vnvhtXW8sHKqXmKJLk6olCNsTTuNEmBnZY319s4JI7RM8Ltb\n"
+    "Em1mYNV89XCS44RpSfsbeesrhfXReLPGv06PtwbtUwcfuKm9RXTkdQexABAAiump\n"
+    "E13fVr1NFzi2Hj0FgTDq04jwWpuQSAcmyKKpymvGH/GXVkf37XHdAu3AwawGwKoo\n"
+    "pS/vPSIa1W2PGVWQRddC/guucAQbNOwG04QbZTHq3DrELimaIgVkgiJ3Zdmqoqpz\n"
+    "6djs5zVqDX5GSf2yItqifLZ0Hgw3PoIm+JzsN36YBD4vAAqQ8IU7BV6kjrnmxz93\n"
+    "aKQPXGIoMJRPwtXO\n"
+    "-----END CERTIFICATE-----";
+
+/**
+ * @tc.name: CfAttestationTest045
+ * @tc.desc: attestation cert verify skips validity check when checkTime is false
+ * @tc.type: FUNC
+ * @tc.require: NA
+ */
+HWTEST_F(CfAttestationTest, CfAttestationTest045, TestSize.Level0)
+{
+    HcfAttestCertVerifyParam *param = nullptr;
+    CfResult ret = HcfAttestCreateVerifyParam(&param);
+    ASSERT_EQ(ret, CF_SUCCESS);
+    ret = HcfAttestSetVerifyParamCheckTime(param, false);
+    ASSERT_EQ(ret, CF_SUCCESS);
+
+    CfEncodingBlob rootCa = {0};
+    rootCa.encodingFormat = CF_FORMAT_PEM;
+    rootCa.data = reinterpret_cast<uint8_t *>(const_cast<char *>(EXPIRED_ROOT_CA));
+    rootCa.len = strlen(EXPIRED_ROOT_CA);
+    ret = HcfAttestSetVerifyParamRootCa(param, &rootCa);
+    ASSERT_EQ(ret, CF_SUCCESS);
+
+    char *chain = nullptr;
+    const char *certs[] = {EXPIRED_APP_CERT, EXPIRED_SUB_CA_CERT};
+    int num = sizeof(certs) / sizeof(certs[0]);
+    ASSERT_EQ(CreateCertChain(certs, num, &chain), 0);
+
+    CfEncodingBlob data = {0};
+    data.encodingFormat = CF_FORMAT_PEM;
+    data.data = reinterpret_cast<uint8_t *>(chain);
+    data.len = strlen(chain);
+
+    HmAttestationInfo *info = nullptr;
+    ret = HcfAttestCertVerify(&data, param, &info);
+
+    HcfAttestInfoFree(info);
+    HcfAttestFreeVerifyParam(param);
+    CfFree(chain);
+    ASSERT_EQ(ret, CF_SUCCESS);
+}
+
+/**
+ * @tc.name: CfAttestationTest046
+ * @tc.desc: Parse extension failure must not be cached: a second call reports the same error and the
+ *           partially parsed extension fields are reset.
+ * @tc.type: FUNC
+ * @tc.require: NA
+ */
+HWTEST_F(CfAttestationTest, CfAttestationTest046, TestSize.Level0)
+{
+    HcfAttestCertVerifyParam *param = GetHcfAttestCertVerifyParam(APP_CERT_HM_CA_CA_CA);
+    ASSERT_NE(param, nullptr);
+
+    char *chain = nullptr;
+    const char *certs[] = {APP_CERT_HM, CERT_INVALID_SECURITY_VERSION_VALUE, APP_CERT_HM_CA_CA};
+    int res = CreateCertChain(certs, sizeof(certs) / sizeof(certs[0]), &chain);
+    ASSERT_EQ(res, 0);
+
+    CfEncodingBlob data = {0};
+    data.encodingFormat = CF_FORMAT_PEM;
+    data.data = reinterpret_cast<uint8_t *>(chain);
+    data.len = strlen(chain);
+    HmAttestationInfo *info = nullptr;
+    ASSERT_EQ(HcfAttestCertVerify(&data, param, &info), CF_SUCCESS);
+
+    EXPECT_EQ(HcfAttestCertParseExtension(info), CF_ERR_INVALID_EXTENSION);
+    EXPECT_EQ(HcfAttestCertParseExtension(info), CF_ERR_INVALID_EXTENSION);
+
+    HcfAttestInfoFree(info);
+    HcfAttestFreeVerifyParam(param);
+    CfFree(chain);
+}
+
 } // namespace

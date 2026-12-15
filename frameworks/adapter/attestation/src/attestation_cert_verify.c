@@ -147,7 +147,7 @@ static CfResult VerifyCerts(STACK_OF(X509) *certs, STACK_OF(X509) *trustedCerts,
     }
 
     if (param != NULL && param->checkTime == false) {
-        (void)X509_STORE_set_flags(store, X509_V_FLAG_NO_CHECK_TIME);
+        X509_STORE_CTX_set_flags(ctx, X509_V_FLAG_NO_CHECK_TIME);
     }
 
     if (X509_verify_cert(ctx) != 1) {
@@ -519,12 +519,8 @@ static bool Uint8ArrayCmp(uint8_t *data1, uint32_t len1, uint8_t *data2, uint32_
     return true;
 }
 
-void AttestInfoFree(HmAttestationInfo *info)
+static void ResetParsedExtension(HmAttestationInfo *info)
 {
-    if (info == NULL) {
-        return;
-    }
-
     if (info->type == HM_ATTEST_TYPE_STANDARD) {
         FreeHmAttestationRecord(info->attestationRecord);
         info->attestationRecord = NULL;
@@ -534,14 +530,25 @@ void AttestInfoFree(HmAttestationInfo *info)
         info->legacyKeyDescription = NULL;
     }
 
-    if (info->trustedChain != NULL) {
-        sk_X509_pop_free(info->trustedChain, X509_free);
-    }
-
     FreeAttestationDevSecLevel(info->attestationDevSecLevel);
     info->attestationDevSecLevel = NULL;
     FreeDeviveActiveCertExt(info->deviveActiveCertExt);
     info->deviveActiveCertExt = NULL;
+    info->type = HM_ATTEST_TYPE_UNKNOWN;
+}
+
+void AttestInfoFree(HmAttestationInfo *info)
+{
+    if (info == NULL) {
+        return;
+    }
+
+    ResetParsedExtension(info);
+
+    if (info->trustedChain != NULL) {
+        sk_X509_pop_free(info->trustedChain, X509_free);
+    }
+
     CfFree(info);
 }
 
@@ -739,12 +746,11 @@ CfResult AttestCertParseExtension(HmAttestationInfo *info)
         return CF_ERR_PARAMETER_CHECK;
     }
 
-    info->hasParseExtension = true;
-
     CfResult ret = ParseAttestationCert(sk_X509_value(info->trustedChain, 0), info);
     if (ret != CF_SUCCESS && ret != CF_ERR_EXTENSION_NOT_EXIST) {
         LOGE("ParseAttestationCert failed, ret = %{public}d\n", ret);
         ProcessOpensslError(ret);
+        ResetParsedExtension(info);
         return ret;
     }
 
@@ -752,11 +758,10 @@ CfResult AttestCertParseExtension(HmAttestationInfo *info)
     if (ret != CF_SUCCESS && ret != CF_ERR_EXTENSION_NOT_EXIST) {
         LOGE("ParseDeviceCert failed, ret = %{public}d\n", ret);
         ProcessOpensslError(ret);
+        ResetParsedExtension(info);
         return ret;
     }
-    if (ret == CF_ERR_EXTENSION_NOT_EXIST) {
-        ret = CF_SUCCESS;
-    }
+    info->hasParseExtension = true;
     return CF_SUCCESS;
 }
 
