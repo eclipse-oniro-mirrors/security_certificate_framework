@@ -312,6 +312,7 @@ static char *GetCertSubjectName(X509 *cert, char *buf, int bufLen)
     if (ret > 0) {
         int len = BIO_get_mem_data(bio, NULL);
         if (len <= 0) {
+            BIO_free(bio);
             return NULL;
         }
         len = len >= bufLen ? bufLen - 1 : len;
