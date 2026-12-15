@@ -271,7 +271,7 @@ string X509CRLImpl::GetSignatureAlgName()
         return "";
     }
     CfBlob blob = {};
-    CfResult res = this->x509Crl_->getSignature(this->x509Crl_, &blob);
+    CfResult res = this->x509Crl_->getSignatureAlgName(this->x509Crl_, &blob);
     if (res != CF_SUCCESS) {
         ANI_LOGE_THROW(res, "get signature failed!");
         return {};
