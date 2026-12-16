@@ -66,10 +66,23 @@ CfResult HcfAttestSetVerifyParamRootCa(HcfAttestCertVerifyParam *param, const Cf
 CfResult HcfAttestSetVerifyParamTrustCaFile(HcfAttestCertVerifyParam *param, const char *caFilePath);
 
 /*
- * Set the trusted SN infos to check sub ca.
+ * Set the trusted SN infos used to check the subject of the sub CA certificate.
+ *
+ * The subject is matched as follows:
+ * - Only the pointer is stored, the caller keeps ownership of snInfos and certSnInfos, and both must
+ *   stay valid until HcfAttestFreeVerifyParam is called. certSnInfos must not be NULL when num is
+ *   greater than 0. Passing num == 0 disables the sub CA subject check.
+ * - The sub CA certificate is accepted when its subject matches any one of the certSnInfos entries. If
+ *   none of the entries matches, HcfAttestCertVerify returns CF_ERR_PARAMETER_CHECK.
+ * - cn is mandatory and must not be NULL. It is matched as a prefix: the check passes when the sub CA
+ *   CN starts with cn, so a trailing version suffix such as " 1" is allowed. An empty cn matches any
+ *   CN, callers must pass a non-empty pattern.
+ * - o, ou and c are optional. NULL means the attribute is not checked, otherwise the attribute must be
+ *   equal to the given value.
+ * - All comparisons are case sensitive.
  *
  * @param [in] param The certificate verify param.
- * @param [in] snInfo The trusted SN infos.
+ * @param [in] snInfos The trusted SN infos.
  * @return The result code.
  */
 CfResult HcfAttestSetVerifyParamSnInfos(HcfAttestCertVerifyParam *param, const HmAttestationSnInfo *snInfos);
