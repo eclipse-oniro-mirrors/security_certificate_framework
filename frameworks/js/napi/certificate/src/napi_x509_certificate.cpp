@@ -1462,8 +1462,12 @@ void NapiX509Certificate::CreateX509CertComplete(napi_env env, napi_status statu
         },
         nullptr, nullptr);
     if (status != napi_ok) {
-        NAPI_LOG_THROW(env, CF_ERR_NAPI, "failed to wrap obj!");
+        context->errCode = CF_ERR_NAPI;
+        context->errMsg = "failed to wrap obj!";
+        LOGE("failed to wrap obj!");
         delete x509CertClass;
+        ReturnResult(env, context, nullptr);
+        FreeCryptoFwkCtx(env, context);
         return;
     }
     ReturnResult(env, context, instance);

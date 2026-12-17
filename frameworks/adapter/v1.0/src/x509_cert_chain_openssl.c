@@ -714,7 +714,18 @@ static CfResult ValidateOther(const HcfX509CertChainValidateParams *params, STAC
     CfResult res = ValidateAnchorChain(params, rootCert, x509CertChain, anchorResult);
     if ((res != CF_SUCCESS) && (params->allowDownloadIntermediateCa)) {
         STACK_OF(X509) *x509CertChainCopy = sk_X509_dup(x509CertChain);
+        if (x509CertChainCopy == NULL) {
+            LOGE("Failed to duplicate cert chain.");
+            FreeTrustAnchorResult(anchorResult);
+            return CF_ERR_MALLOC;
+        }
+        /* The first certs are shared with x509CertChain (shallow copy) and owned by it; only the
+         * certs downloaded and pushed during validation are owned by the copy and must be freed. */
+        int sharedNum = sk_X509_num(x509CertChainCopy);
         res = ValidateDownLoadMissCert(x509CertChainCopy, params, anchorResult);
+        while (sk_X509_num(x509CertChainCopy) > sharedNum) {
+            X509_free(sk_X509_pop(x509CertChainCopy));
+        }
         sk_X509_free(x509CertChainCopy);
     }
     if (res != CF_SUCCESS) {
@@ -1149,6 +1160,32 @@ static void FreeCerts(STACK_OF(X509) *allCerts, STACK_OF(X509) *leafCerts)
     sk_X509_free(leafCerts);
 }
 
+static CfResult PackChainFromNonSelfSignedLeaf(const HcfX509CertChainBuildParameters *inParams,
+    STACK_OF(X509) *allCerts, int allCertsLen, STACK_OF(X509) *out, X509 *leafCert)
+{
+    X509 *dupLeafCert = X509_dup(leafCert);
+    if (dupLeafCert == NULL || sk_X509_push(out, dupLeafCert) <= 0) {
+        X509_free(dupLeafCert);
+        return CF_ERR_MALLOC;
+    }
+    X509_NAME *issuerName = X509_get_issuer_name(leafCert);
+    X509 *ca = FindCertificateBySubject(allCerts, issuerName);
+
+    int depth = 0;
+    int maxdepth = inParams->maxlength < 0 ? allCertsLen : inParams->maxlength;
+    while (ca && (depth < maxdepth)) {
+        X509 *dupCaCert = X509_dup(ca);
+        if (dupCaCert == NULL || sk_X509_push(out, dupCaCert) <= 0) {
+            X509_free(dupCaCert);
+            return CF_ERR_MALLOC;
+        }
+        issuerName = X509_get_issuer_name(ca);
+        ca = FindCertificateBySubject(allCerts, issuerName);
+        depth++;
+    }
+    return CF_SUCCESS;
+}
+
 static CfResult PackCertChain(const HcfX509CertChainBuildParameters *inParams, STACK_OF(X509) * out)
 {
     STACK_OF(X509) *allCerts = sk_X509_new_null();
@@ -1171,23 +1208,20 @@ static CfResult PackCertChain(const HcfX509CertChainBuildParameters *inParams, S
         ErrorCodeConvertInfo errCodeInfo = {};
         X509 *leafCert = sk_X509_value(leafCerts, i);
         if (CheckIsSelfSigned(leafCert)) {
-            sk_X509_push(out, X509_dup(leafCert));
+            X509 *dupLeafCert = X509_dup(leafCert);
+            if (dupLeafCert == NULL || sk_X509_push(out, dupLeafCert) <= 0) {
+                X509_free(dupLeafCert);
+                res = CF_ERR_MALLOC;
+                break;
+            }
             if (ValidatCertChainX509(out, inParams->validateParameters, allCerts, inParams->maxlength, &errCodeInfo)) {
                 PopFreeCerts(allCerts, leafCerts);
                 return CF_SUCCESS;
             }
         } else {
-            sk_X509_push(out, X509_dup(leafCert));
-            X509_NAME *issuerName = X509_get_issuer_name(leafCert);
-            X509 *ca = FindCertificateBySubject(allCerts, issuerName);
-
-            int depth = 0;
-            int maxdepth = inParams->maxlength < 0 ? allCertsLen : inParams->maxlength;
-            while (ca && (depth < maxdepth)) {
-                sk_X509_push(out, X509_dup(ca));
-                issuerName = X509_get_issuer_name(ca);
-                ca = FindCertificateBySubject(allCerts, issuerName);
-                depth++;
+            if (PackChainFromNonSelfSignedLeaf(inParams, allCerts, allCertsLen, out, leafCert) != CF_SUCCESS) {
+                res = CF_ERR_MALLOC;
+                break;
             }
             if (ValidatCertChainX509(out, inParams->validateParameters, allCerts, inParams->maxlength, &errCodeInfo)) {
                 PopFreeCerts(allCerts, leafCerts);

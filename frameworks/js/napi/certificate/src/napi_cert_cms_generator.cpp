@@ -74,6 +74,7 @@ struct AddRecInfoCtx {
     napi_value promise = nullptr;
     napi_async_work asyncWork = nullptr;
     napi_ref cfRef = nullptr;
+    napi_ref recipientInfoRef = nullptr;
 
     HcfCmsGenerator *cmsGenerator = nullptr;
     CmsRecipientInfo *recipientInfo = nullptr;
@@ -915,6 +916,11 @@ static void FreeAddRecInfoCtx(napi_env env, AddRecInfoCtx *context)
         context->cfRef = nullptr;
     }
 
+    if (context->recipientInfoRef != nullptr) {
+        napi_delete_reference(env, context->recipientInfoRef);
+        context->recipientInfoRef = nullptr;
+    }
+
     if (context->asyncWork != nullptr) {
         napi_delete_async_work(env, context->asyncWork);
         context->asyncWork = nullptr;
@@ -989,6 +995,7 @@ CmsRecipientInfo *AllocRecipientInfo(napi_env env, AddRecInfoCtx *context, napi_
     CfResult ret = GetCmsRecipientInfoFromValue(env, arg, recInfo);
     if (ret != CF_SUCCESS) {
         LOGE("get recipient info from value failed!");
+        FreeCmsRecipientInfo(recInfo);
         CfFree(recInfo);
         FreeAddRecInfoCtx(env, context);
         return nullptr;
@@ -1042,6 +1049,11 @@ napi_value NapiCertCmsGenerator::AddRecipientInfo(napi_env env, napi_callback_in
     }
     AddRecInfoCtx *context = AllocAddRecInfoCtx(env, napiCmsGenerator, thisVar);
     if (context == nullptr) {
+        return nullptr;
+    }
+    if (napi_create_reference(env, argv[PARAM0], 1, &context->recipientInfoRef) != napi_ok) {
+        FreeAddRecInfoCtx(env, context);
+        NAPI_LOG_THROW(env, CF_ERR_NAPI, "create reference failed!");
         return nullptr;
     }
     CmsRecipientInfo *recInfo = AllocRecipientInfo(env, context, argv[PARAM0]);

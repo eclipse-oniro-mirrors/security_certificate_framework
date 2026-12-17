@@ -640,6 +640,28 @@ static CfResult PrepareCertIdInfoForRequest(PrepareOcspRequestParams *params, Oc
     return CF_SUCCESS;
 }
 
+/* Check whether the user-supplied request extensions already carry an OCSP nonce (avoid duplicate
+ * nonce extensions: undefined parsing behavior in OCSP_check_nonce). */
+static bool UserExtHasNonce(CfBlobArray *ocspRequestExtension)
+{
+    if (ocspRequestExtension == NULL) {
+        return false;
+    }
+    for (size_t i = 0; i < ocspRequestExtension->count; i++) {
+        const unsigned char *p = ocspRequestExtension->data[i].data;
+        X509_EXTENSION *ext = d2i_X509_EXTENSION(NULL, &p, ocspRequestExtension->data[i].size);
+        if (ext == NULL) {
+            continue;
+        }
+        bool found = (OBJ_obj2nid(X509_EXTENSION_get_object(ext)) == NID_id_pkix_OCSP_Nonce);
+        X509_EXTENSION_free(ext);
+        if (found) {
+            return true;
+        }
+    }
+    return false;
+}
+
 static CfResult SetRequestData(HcfRevocationCheckParam *revo, OCSP_REQUEST *req, OcspCertIdInfo *certIdInfo)
 {
     OCSP_CERTID *certId = OCSP_cert_to_id(certIdInfo->md, certIdInfo->subjectCert, certIdInfo->issuerCert);
@@ -652,6 +674,15 @@ static CfResult SetRequestData(HcfRevocationCheckParam *revo, OCSP_REQUEST *req,
         LOGE("Unable to add certId to req.");
         OCSP_CERTID_free(certId);
         return CF_INVALID_PARAMS;
+    }
+
+    if (!UserExtHasNonce(revo->ocspRequestExtension)) {
+        /* Generate a random nonce for replay protection; the response side already checks it via
+         * OCSP_check_nonce (mismatch fails hard, absent only warns and continues). */
+        if (OCSP_request_add1_nonce(req, NULL, -1) != 1) {
+            LOGE("Unable to add nonce to req.");
+            return CF_ERR_CRYPTO_OPERATION;
+        }
     }
 
     if (revo->ocspRequestExtension != NULL) {

@@ -65,6 +65,7 @@ struct CreatePkcs12Ctx {
     napi_value promise = nullptr;
     napi_async_work asyncWork = nullptr;
     napi_ref cfRef = nullptr;
+    napi_ref dataRef = nullptr;
 
     HcfX509P12Collection *p12Collection = nullptr;
     HcfPkcs12CreatingConfig *conf = nullptr;
@@ -1637,6 +1638,10 @@ static void FreeCreatePkcs12Ctx(napi_env env, CreatePkcs12Ctx *ctx)
         napi_delete_reference(env, ctx->cfRef);
         ctx->cfRef = nullptr;
     }
+    if (ctx->dataRef != nullptr) {
+        napi_delete_reference(env, ctx->dataRef);
+        ctx->dataRef = nullptr;
+    }
 
     if (ctx->p12Collection != nullptr) {
         FreeCreateP12Collection(ctx->p12Collection);
@@ -1768,6 +1773,12 @@ napi_value NapiCreatePkcs12(napi_env env, napi_callback_info info)
     CreatePkcs12Ctx *context = BuildCreatePkcs12Context(env, argv);
     if (context == nullptr) {
         LOGE("BuildCreatePkcs12Context failed!");
+        return nullptr;
+    }
+    if (napi_create_reference(env, argv[PARAM0], 1, &context->dataRef) != napi_ok) {
+        guard.SetErrorCode(CF_ERR_NAPI);
+        FreeCreatePkcs12Ctx(env, context);
+        NAPI_LOG_THROW(env, CF_ERR_NAPI, "Create reference failed!");
         return nullptr;
     }
     guard.DisableScopeGuard();

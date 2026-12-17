@@ -376,8 +376,8 @@ CfResult NapiGetStringArrayEx(napi_env env, napi_value arg, const NapiParamInfo 
             return ret;
         }
         value.data[i] = str;
+        value.count = i + 1;
     }
-    value.count = arrayInfo.length;
     return CF_SUCCESS;
 }
 

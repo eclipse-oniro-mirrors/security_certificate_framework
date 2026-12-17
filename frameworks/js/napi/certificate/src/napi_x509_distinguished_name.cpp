@@ -134,8 +134,12 @@ void NapiX509DistinguishedName::CreateDistinguishedNameComplete(napi_env env, na
         },
         nullptr, nullptr);
     if (status != napi_ok) {
-        NAPI_LOG_THROW(env, CF_ERR_NAPI, "failed to wrap obj!");
+        context->errCode = CF_ERR_NAPI;
+        context->errMsg = "failed to wrap obj!";
+        LOGE("failed to wrap obj!");
         delete x509NameClass;
+        ReturnPromiseResult(env, context, nullptr);
+        FreeCryptoFwkCtx(env, context);
         return;
     }
     ReturnPromiseResult(env, context, instance);
