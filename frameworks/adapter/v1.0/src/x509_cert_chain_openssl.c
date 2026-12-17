@@ -384,8 +384,8 @@ static CfResult ValidatePolicy(const STACK_OF(X509) *x509CertChain, HcfValPolicy
                 LOGE("The specified policy is SSL, but sslHostname is null!");
                 return CF_INVALID_PARAMS;
             }
-            if (!X509_check_host(
-                    sk_X509_value(x509CertChain, 0), (const char *)(sslHostname->data), sslHostname->size, 0, NULL)) {
+            if (X509_check_host(sk_X509_value(x509CertChain, 0),
+                    (const char *)(sslHostname->data), sslHostname->size, 0, NULL) != 1) {
                 LOGE("Validate SSL policy failed!");
                 return CF_ERR_CRYPTO_OPERATION;
             }
