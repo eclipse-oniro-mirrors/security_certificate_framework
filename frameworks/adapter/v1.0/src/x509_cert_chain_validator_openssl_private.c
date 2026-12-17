@@ -76,6 +76,86 @@ const OpensslErrorToResult X509_VERIFY_IGNORE_ERR_MAP[] = {
     { X509_V_ERR_UNHANDLED_CRITICAL_EXTENSION, CERT_UNKNOWN_CRITICAL_EXTENSION },
 };
 
+CfResult ConvertOpensslErrorMsg(int32_t errCode)
+{
+    for (uint32_t i = 0; i < sizeof(ERROR_TO_RESULT_MAP) / sizeof(OpensslErrorToResult); i++) {
+        if (ERROR_TO_RESULT_MAP[i].errCode == errCode) {
+            return ERROR_TO_RESULT_MAP[i].result;
+        }
+    }
+    return CF_ERR_CRYPTO_OPERATION;
+}
+
+CfResult ConvertOpensslErrorMsgEx(int32_t errCode)
+{
+    for (uint32_t i = 0; i < sizeof(ERROR_TO_RESULT_MAP_EX) / sizeof(OpensslErrorToResult); i++) {
+        if (ERROR_TO_RESULT_MAP_EX[i].errCode == errCode) {
+            return ERROR_TO_RESULT_MAP_EX[i].result;
+        }
+    }
+    return ConvertOpensslErrorMsg(errCode);
+}
+
+char *GetCertSubjectName(X509 *cert, char *buf, int bufLen)
+{
+    if (cert == NULL) {
+        return NULL;
+    }
+    X509_NAME *subjectName = X509_get_subject_name(cert);
+    if (subjectName == NULL) {
+        return NULL;
+    }
+    BIO *bio = BIO_new(BIO_s_mem());
+    if (bio == NULL) {
+        return NULL;
+    }
+    char *result = NULL;
+    int ret = X509_NAME_print_ex(bio, subjectName, 0, XN_FLAG_SEP_COMMA_PLUS | ASN1_STRFLGS_UTF8_CONVERT);
+    if (ret > 0) {
+        int len = BIO_get_mem_data(bio, NULL);
+        if (len <= 0) {
+            BIO_free(bio);
+            return NULL;
+        }
+        len = len >= bufLen ? bufLen - 1 : len;
+        ret = BIO_read(bio, buf, len);
+        if (ret > 0) {
+            buf[ret] = '\0';
+            result = buf;
+        }
+    }
+    BIO_free(bio);
+    return result;
+}
+
+void AppendCertSubjectToErrorMsg(X509 *cert, CertVerifyResultInner *result)
+{
+    if (result->errorMsg == NULL) {
+        return;
+    }
+
+    char subjectNameBuf[MAX_SUBJECT_NAME_LEN] = {0};
+    char *subjectName = GetCertSubjectName(cert, subjectNameBuf, MAX_SUBJECT_NAME_LEN);
+    if (subjectName == NULL) {
+        return;
+    }
+
+    const char *prefix = " | current cert subject name: ";
+    if ((strlen(result->errorMsg) + strlen(subjectName) + strlen(prefix) + 1) > MAX_ERROR_MSG_BUF_LEN) {
+        return;
+    }
+
+    uint32_t len = 0;
+    (void)memcpy_s(result->errorMsgBuf, sizeof(result->errorMsgBuf), result->errorMsg, strlen(result->errorMsg));
+    len += strlen(result->errorMsg);
+    (void)memcpy_s(result->errorMsgBuf + len, sizeof(result->errorMsgBuf) - len, prefix, strlen(prefix));
+    len += strlen(prefix);
+    (void)memcpy_s(result->errorMsgBuf + len, sizeof(result->errorMsgBuf) - len, subjectName, strlen(subjectName));
+    len += strlen(subjectName);
+    result->errorMsgBuf[len] = '\0';
+    result->errorMsg = result->errorMsgBuf;
+}
+
 CfResult CheckIpAddresses(X509 *x509, const HcfX509CertValidatorParams *params, CertVerifyResultInner *result)
 {
     if (params->ipAddresses.count == 0) {
