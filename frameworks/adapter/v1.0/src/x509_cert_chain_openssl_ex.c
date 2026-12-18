@@ -1059,7 +1059,13 @@ static CfResult LoadPkcs12CertsAndPrivateKey(HcfX509P12Collection *p12Collection
                 EVP_PKEY_free(*pkey);
                 return CF_ERR_MALLOC;
             }
-            sk_X509_push(*ca, dupCert);
+            if (sk_X509_push(*ca, dupCert) <= 0) {
+                LOGE("sk_X509_push failed!");
+                X509_free(dupCert);
+                sk_X509_pop_free(*ca, X509_free);
+                EVP_PKEY_free(*pkey);
+                return CF_ERR_MALLOC;
+            }
         }
     }
     return CF_SUCCESS;
@@ -1528,6 +1534,10 @@ CfResult GetIssuerCertFromAllCerts(STACK_OF(X509) *allCerts, X509 *cert, X509 **
     int ret = X509_check_issued(*out, cert);
     if (ret != 0) {
         LOGE("Issuer found in allCerts for downloaded certificate.");
+        /* *out carries a reference obtained via X509_STORE_CTX_get1_issuer inside
+         * GetIssuerCertFromChain; release it on this failure path. */
+        X509_free(*out);
+        *out = NULL;
         return CF_ERR_UNABLE_TO_GET_ISSUER_CERT_LOCALLY;
     }
     return CF_SUCCESS;
@@ -1554,6 +1564,10 @@ static CfResult DownloadAndCheckCert(X509 *caCert, CfBlob *date, X509 **download
 CfResult ValidateDownLoadMissCert(STACK_OF(X509) *x509CertChain,
     const HcfX509CertChainValidateParams *params, HcfX509TrustAnchor *trustAnchorResult)
 {
+    if (x509CertChain == NULL || sk_X509_num(x509CertChain) < 1) {
+        LOGE("Invalid cert chain for downloading intermediate certificates.");
+        return CF_INVALID_PARAMS;
+    }
     int tryCount = 0;
     CfResult res = CF_ERR_CRYPTO_OPERATION;
     X509 *caCert = sk_X509_value(x509CertChain, sk_X509_num(x509CertChain) - 1);
@@ -1591,8 +1605,8 @@ static CfResult AddTrustAnchorCertToChainIfNeeded(X509 *caCert, HcfX509TrustAnch
         LOGE("Memory allocation failure!");
         return CF_ERR_MALLOC;
     }
+    bool found = false;
     if (X509_cmp(certDup, caCert) != 0) {
-        bool found = false;
         int allCertsNum = sk_X509_num(allCerts);
         for (int i = 0; i < allCertsNum; i++) {
             X509 *tmp = sk_X509_value(allCerts, i);
@@ -1601,16 +1615,17 @@ static CfResult AddTrustAnchorCertToChainIfNeeded(X509 *caCert, HcfX509TrustAnch
                 break;
             }
         }
-        if (found) {
-            if (sk_X509_push(x509CertChain, certDup) <= 0) {
-                LOGE("Failed to add trust anchor cert to cert chain.");
-                X509_free(certDup);
-                return CF_ERR_CRYPTO_OPERATION;
-            }
-        } else {
-            X509_free(certDup);
-        }
     }
+    if (found) {
+        if (sk_X509_push(x509CertChain, certDup) <= 0) {
+            LOGE("Failed to add trust anchor cert to cert chain.");
+            X509_free(certDup);
+            return CF_ERR_CRYPTO_OPERATION;
+        }
+        /* Ownership of certDup is transferred to x509CertChain on successful push; it must not be freed here. */
+        return CF_SUCCESS;
+    }
+    X509_free(certDup);
     return CF_SUCCESS;
 }
 

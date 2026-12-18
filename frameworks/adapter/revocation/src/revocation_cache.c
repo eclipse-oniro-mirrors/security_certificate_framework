@@ -15,12 +15,15 @@
 
 #include "revocation_cache.h"
 
+#include <errno.h>
+#include <fcntl.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <time.h>
+#include <unistd.h>
 
 #include "cf_log.h"
 #include "cf_memory.h"
@@ -366,37 +369,69 @@ static bool ParseAkiRangeLine(const char *content, RevocationAkiEntry *entry)
     return true;
 }
 
-static bool ReadFileToMemory(const char *path, uint8_t **outBuf, uint32_t *outLen)
+/* Open the cfg file and validate it is a regular file within the size limit.
+ * Returns the fd on success, -1 on failure; *fileMissing is true only when
+ * the file does not exist. */
+static int OpenCfgFile(const char *path, off_t *fileSize, bool *fileMissing)
 {
+    *fileMissing = false;
+    int fd = open(path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) {
+        int savedErrno = errno;
+        LOGW("revocation: open failed, errno=%d", savedErrno);
+        if (savedErrno == ENOENT || savedErrno == ENOTDIR) {
+            *fileMissing = true;
+        }
+        return -1;
+    }
     struct stat st;
-    if (stat(path, &st) != 0) {
-        LOGW("revocation: stat [%s] failed, file may not exist", path);
+    if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) {
+        LOGW("revocation: fstat failed or not a regular file");
+        (void)close(fd);
+        return -1;
+    }
+    if ((uint64_t)st.st_size > REVOCATION_MAX_MEMORY_SIZE) {
+        LOGW("revocation: file size=%lld exceeds limit", (long long)st.st_size);
+        (void)close(fd);
+        return -1;
+    }
+    *fileSize = st.st_size;
+    return fd;
+}
+
+/* Read the whole file into memory. An empty file is success with NULL buf and
+ * 0 length. On failure, *fileMissing distinguishes "file does not exist"
+ * (true, the policy is considered removed) from a transient read failure
+ * (false, e.g. open/fread failure or size over limit). */
+static bool ReadFileToMemory(const char *path, uint8_t **outBuf, uint32_t *outLen, bool *fileMissing)
+{
+    off_t fileSize = 0;
+    int fd = OpenCfgFile(path, &fileSize, fileMissing);
+    if (fd < 0) {
         return false;
     }
-    if (st.st_size <= 0) {
-        LOGW("revocation: file [%s] is empty", path);
+    if (fileSize == 0) {
+        LOGW("revocation: file is empty");
+        (void)close(fd);
         *outBuf = NULL;
         *outLen = 0;
         return true;
     }
-    if ((uint64_t)st.st_size > REVOCATION_MAX_MEMORY_SIZE) {
-        LOGW("revocation: file [%s] size=%lld exceeds limit", path, (long long)st.st_size);
-        return false;
-    }
-    FILE *fp = fopen(path, "rb");
+    FILE *fp = fdopen(fd, "rb");
     if (fp == NULL) {
-        LOGW("revocation: fopen [%s] failed", path);
+        LOGW("revocation: fdopen failed");
+        (void)close(fd);
         return false;
     }
-    uint8_t *buf = (uint8_t *)CfMalloc((uint32_t)st.st_size, 0);
+    uint8_t *buf = (uint8_t *)CfMalloc((uint32_t)fileSize, 0);
     if (buf == NULL) {
-        LOGE("revocation: malloc file buf failed, size=%lld", (long long)st.st_size);
+        LOGE("revocation: malloc file buf failed, size=%lld", (long long)fileSize);
         (void)fclose(fp);
         return false;
     }
-    size_t totalRead = fread(buf, 1, (size_t)st.st_size, fp);
-    if (ferror(fp) || totalRead != (size_t)st.st_size) {
-        LOGW("revocation: fread %zu/%lld for [%s]", totalRead, (long long)st.st_size, path);
+    size_t totalRead = fread(buf, 1, (size_t)fileSize, fp);
+    if (ferror(fp) || totalRead != (size_t)fileSize) {
+        LOGW("revocation: fread %zu/%lld failed", totalRead, (long long)fileSize);
         CF_FREE_PTR(buf);
         (void)fclose(fp);
         return false;
@@ -626,14 +661,14 @@ static RevocationCache *CreateEmptyCache(void)
     return empty;
 }
 
-static RevocationCache *LoadCacheFromBuf(const char *path, uint8_t *buf, uint32_t bufLen)
+static RevocationCache *LoadCacheFromBuf(uint8_t *buf, uint32_t bufLen)
 {
     CountLinesCtx countCtx = { 0, 0 };
     ForEachCfgLine(buf, bufLen, REVOCATION_MAX_ENTRIES, CountLineHandler, &countCtx);
     uint32_t spkiCount = countCtx.spkiCount;
     uint32_t akiCount = countCtx.akiCount;
     if (spkiCount == 0 && akiCount == 0) {
-        LOGW("revocation cfg [%s] loaded empty", path);
+        LOGW("revocation cfg loaded empty");
         return CreateEmptyCache();
     }
     RevocationCache *cache = (RevocationCache *)CfMalloc(sizeof(RevocationCache), 0);
@@ -658,7 +693,7 @@ static RevocationCache *LoadCacheFromBuf(const char *path, uint8_t *buf, uint32_
         qsort(cache->akiEntries, cache->akiCount, sizeof(RevocationAkiEntry), CmpAkiEntry);
         cache->akiCount = DedupSortedAki(cache->akiEntries, cache->akiCount);
     }
-    LOGI("revocation cfg [%s] loaded: spki=%u, aki=%u", path, cache->spkiCount, cache->akiCount);
+    LOGI("revocation cfg loaded: spki=%u, aki=%u", cache->spkiCount, cache->akiCount);
     return cache;
 }
 
@@ -669,11 +704,12 @@ static RevocationCache *LoadCacheFromBuf(const char *path, uint8_t *buf, uint32_
 static RevocationCache *LoadCacheFile(const char *path, uint8_t *buf, uint32_t bufLen)
 {
     bool bufFromCaller = (buf != NULL);
-    if (!bufFromCaller && !ReadFileToMemory(path, &buf, &bufLen)) {
-        LOGW("revocation: failed to read cache file [%s], will retry later", path);
+    bool fileMissing = false;
+    if (!bufFromCaller && !ReadFileToMemory(path, &buf, &bufLen, &fileMissing)) {
+        LOGW("revocation: failed to read cache file, will retry later");
         return NULL;
     }
-    RevocationCache *cache = LoadCacheFromBuf(path, buf, bufLen);
+    RevocationCache *cache = LoadCacheFromBuf(buf, bufLen);
     if (cache != NULL) {
         ComputeBufDigest(buf, bufLen, cache->fileDigest);
         cache->lastCheckBootTime = GetBootTimeSec();
@@ -701,21 +737,27 @@ static bool NeedRefresh(const RevocationCache *cur)
 
 /* Unified refresh for both cloud and user: read file once, compute digest and
  * compare, reload from the same buf if changed.
- * File missing → free old, return NULL (retry next call). */
+ * File missing → free old, return NULL (policy removed, cache cleared).
+ * Transient read failure → keep the old cache, return it (retry next call). */
 static RevocationCache *RefreshCache(RevocationCache *cur, const char *cfgPath)
 {
     uint8_t *buf = NULL;
     uint32_t bufLen = 0;
-    if (!ReadFileToMemory(cfgPath, &buf, &bufLen)) {
-        LOGW("revocation: failed to read cache file [%s], will retry later", cfgPath);
-        FreeRevocationCache(cur);
-        return NULL;
+    bool fileMissing = false;
+    if (!ReadFileToMemory(cfgPath, &buf, &bufLen, &fileMissing)) {
+        if (fileMissing) {
+            LOGW("revocation: cache file missing, clear cache");
+            FreeRevocationCache(cur);
+            return NULL;
+        }
+        LOGW("revocation: failed to read cache file, keep current cache, will retry later");
+        return cur;
     }
     uint8_t newDigest[REVOCATION_HASH_LEN];
     ComputeBufDigest(buf, bufLen, newDigest);
     if (memcmp(cur->fileDigest, newDigest, REVOCATION_HASH_LEN) == 0) {
         cur->lastCheckBootTime = GetBootTimeSec();
-        LOGI("revocation: cache file [%s] unchanged, no reload needed", cfgPath);
+        LOGI("revocation: cache file unchanged, no reload needed");
         CF_FREE_PTR(buf);
         return cur;
     }

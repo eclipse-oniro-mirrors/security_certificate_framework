@@ -162,8 +162,12 @@ static void CreateCertExtsComplete(napi_env env, napi_status status, void *data)
         },
         nullptr, nullptr);
     if (status != napi_ok) {
-        NAPI_LOG_THROW(env, CF_ERR_NAPI, "failed to wrap obj!");
+        context->async->errCode = CF_ERR_NAPI;
+        context->async->errMsg = "failed to wrap obj!";
+        CF_LOG_E("failed to wrap obj!");
         delete napiObject;
+        ReturnJSResult(env, context->async, nullptr);
+        DeleteExtsAsyncContext(env, context);
         return;
     }
     ReturnJSResult(env, context->async, jsObject);

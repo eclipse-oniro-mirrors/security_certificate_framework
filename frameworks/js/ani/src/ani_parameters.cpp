@@ -617,7 +617,9 @@ bool BuildX509CertChainValidateParams1(CertChainValidationParameters const& para
         }
         validateParam.sslHostname = static_cast<CfBlob *>(CfMalloc(sizeof(CfBlob), 0));
         if (validateParam.sslHostname == nullptr) {
-            CfBlobFree(&validateParam.date);
+            /* date->data is borrowed from the ANI string (zero copy, see StringToDataBlob); only the
+             * CfBlob shell is owned here, so free the shell only and leave the data to its owner. */
+            CF_FREE_PTR(validateParam.date);
             return false;
         }
         StringToDataBlob(param.sslHostname.value(), *validateParam.sslHostname);

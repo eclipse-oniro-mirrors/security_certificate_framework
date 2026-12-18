@@ -68,7 +68,7 @@ namespace OHOS {
         }
 
         CfParam params[PARAMS_SIZE_THREE];
-        for (int i = 0; i < PARAMS_SIZE_THREE; i++) {
+        for (size_t i = 0; i < PARAMS_SIZE_THREE; i++) {
             params[i].tag = *reinterpret_cast<uint32_t *>(data + offset);
             offset += sizeof(uint32_t);
             params[i].int32Param = *reinterpret_cast<int32_t *>(data + offset);

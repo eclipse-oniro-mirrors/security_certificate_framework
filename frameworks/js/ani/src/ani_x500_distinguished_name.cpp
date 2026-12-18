@@ -90,7 +90,8 @@ array<string> X500DistinguishedNameImpl::GetNameByStr(string_view type)
         return {};
     }
     CfBlob inType = {};
-    StringToDataBlob(type, inType);
+    string typeStr(type);
+    StringToDataBlob(typeStr, inType);
     CfArray outArr = { nullptr, CF_FORMAT_DER, 0 };
     CfResult res = this->x509Name_->getName(this->x509Name_, &inType, nullptr, &outArr);
     if (res != CF_SUCCESS) {
@@ -112,7 +113,8 @@ array<string> X500DistinguishedNameImpl::GetNameByStrUtf8(string_view type, Enco
         return {};
     }
     CfBlob inType = {};
-    StringToDataBlob(type, inType);
+    string typeStr(type);
+    StringToDataBlob(typeStr, inType);
     CfEncodingType encodeType = static_cast<CfEncodingType>(encodingType.get_value());
     CfArray outArr = { nullptr, CF_FORMAT_DER, 0 };
     CfResult res = this->x509NameUtf8_->getNameUtf8(this->x509NameUtf8_, &inType, encodeType, &outArr);
@@ -152,8 +154,9 @@ EncodingBlob X500DistinguishedNameImpl::GetEncoded()
 X500DistinguishedName CreateX500DistinguishedNameByStrSync(string_view nameStr)
 {
     HistogramScopeGuard guard(API_CREATE_X500_DISTINGUISHED_NAME);
+    string nameStrStr(nameStr);
     CfBlob blob = {};
-    StringToDataBlob(nameStr, blob);
+    StringToDataBlob(nameStrStr, blob);
     return CreateX500DistinguishedNameInner(&blob, true);
 }
 

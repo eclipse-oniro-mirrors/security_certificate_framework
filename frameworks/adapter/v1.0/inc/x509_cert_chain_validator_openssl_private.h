@@ -150,6 +150,18 @@ extern const OpensslErrorToResult ERROR_TO_RESULT_MAP_EX[11];
 
 extern const OpensslErrorToResult X509_VERIFY_IGNORE_ERR_MAP[6];
 
+/* Convert OpenSSL verify error code to CfResult by ERROR_TO_RESULT_MAP. */
+CfResult ConvertOpensslErrorMsg(int32_t errCode);
+
+/* Convert OpenSSL verify error code to CfResult by ERROR_TO_RESULT_MAP_EX, fallback to ERROR_TO_RESULT_MAP. */
+CfResult ConvertOpensslErrorMsgEx(int32_t errCode);
+
+/* Get subject name string of the X509 cert into buf (at most bufLen bytes, NUL terminated). */
+char *GetCertSubjectName(X509 *cert, char *buf, int bufLen);
+
+/* Append the current cert subject name to the inner verify result error message. */
+void AppendCertSubjectToErrorMsg(X509 *cert, CertVerifyResultInner *result);
+
 CfResult CheckIpAddresses(X509 *x509, const HcfX509CertValidatorParams *params, CertVerifyResultInner *result);
 
 CfResult CheckExtendedKeyUsage(X509 *x509, const HcfX509CertValidatorParams *params,
