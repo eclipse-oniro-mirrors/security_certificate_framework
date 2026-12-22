@@ -318,6 +318,11 @@ HWTEST_F(CryptoX509CertCmsGeneratorTestPart2, AddSigner001, TestSize.Level0)
     privateKey->privateKeyPassword = const_cast<char*>(g_testPwd);
 
     options = (HcfCmsSignerOptions *)CfMalloc(sizeof(HcfCmsSignerOptions), 0);
+    options->mdName = nullptr;
+    options->padding = PKCS1_PSS_PADDING;
+    res = cmsGenerator->addSigner(cmsGenerator, &(x509Cert->base), privateKey, options);
+    EXPECT_EQ(res, CF_INVALID_PARAMS);
+
     options->mdName = const_cast<char*>(g_digestSHA1);
     options->padding = PKCS1_PSS_PADDING;
     res = cmsGenerator->addSigner(cmsGenerator, &(x509Cert->base), privateKey, options);

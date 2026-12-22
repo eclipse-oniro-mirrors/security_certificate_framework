@@ -585,6 +585,39 @@ HWTEST_F(CryptoX509CertChainTestPart2, ValidateOpensslRevocationLocalTest001, Te
     FreeHcfRevocationCheckParam(params.revocationCheckParam);
 }
 
+HWTEST_F(CryptoX509CertChainTestPart2, ValidateOpensslRevocationLocalTest002, TestSize.Level0)
+{
+    CF_LOG_I("ValidateOpensslRevocationLocalTest002");
+    ASSERT_NE(g_certChainPemSpi163, nullptr);
+
+    const char *digest = "SHA1";
+    CfBlob ocspDigest = { 0 };
+    ocspDigest.size = static_cast<uint32_t>(strlen(digest));
+    ocspDigest.data = static_cast<uint8_t *>(CfMalloc(ocspDigest.size, 0));
+    ASSERT_NE(ocspDigest.data, nullptr);
+    (void)memcpy_s(ocspDigest.data, ocspDigest.size, digest, ocspDigest.size);
+
+    HcfX509TrustAnchorArray trustAnchorArray = { 0 };
+    BuildAnchorArr(g_inStreamChainDataPemRoot163, trustAnchorArray);
+
+    HcfX509CertChainValidateParams params = { 0 };
+    params.trustAnchors = &trustAnchorArray;
+
+    HcfRevChkOption data[] = { REVOCATION_CHECK_OPTION_PREFER_OCSP };
+    params.revocationCheckParam = ConstructHcfRevocationCheckParam(data, sizeof(data) / sizeof(data[0]));
+    ASSERT_NE(params.revocationCheckParam, nullptr);
+    params.revocationCheckParam->ocspDigest = &ocspDigest;
+
+    HcfX509CertChainValidateResult result = { 0 };
+    CfResult ret = g_certChainPemSpi163->engineValidate(g_certChainPemSpi163, &params, &result);
+    EXPECT_EQ(ret, CF_INVALID_PARAMS);
+
+    FreeTrustAnchorArr(trustAnchorArray);
+    FreeHcfRevocationCheckParam(params.revocationCheckParam);
+    CfFree(ocspDigest.data);
+    ocspDigest.data = nullptr;
+}
+
 HWTEST_F(CryptoX509CertChainTestPart2, ValidateOpensslRevocationOnLineTest006, TestSize.Level0)
 {
     CF_LOG_I("ValidateOpensslRevocationOnLineTest006");
@@ -678,6 +711,47 @@ HWTEST_F(CryptoX509CertChainTestPart2, ValidateOpensslRevocationOnLineTest010, T
     FreeTrustAnchorArr(trustAnchorArray);
     FreeHcfRevocationCheckParam(params.revocationCheckParam);
     CF_LOG_I("ValidateOpensslRevocationOnLineTest010 - ok");
+}
+
+HWTEST_F(CryptoX509CertChainTestPart2, ValidateOpensslRevocationOnLineTest011, TestSize.Level0)
+{
+    CF_LOG_I("ValidateOpensslRevocationOnLineTest011");
+    ASSERT_NE(g_certChainPemSpi163, nullptr);
+
+    const char *ocspUri = "http://ocsp.example.com";
+    CfBlob ocspResponderURI = { 0 };
+    ocspResponderURI.size = static_cast<uint32_t>(strlen(ocspUri));
+    ocspResponderURI.data = static_cast<uint8_t *>(CfMalloc(ocspResponderURI.size, 0));
+    ASSERT_NE(ocspResponderURI.data, nullptr);
+    (void)memcpy_s(ocspResponderURI.data, ocspResponderURI.size, ocspUri, ocspResponderURI.size);
+
+    HcfX509TrustAnchorArray trustAnchorArray = { 0 };
+    BuildAnchorArr(g_inStreamChainDataPemRoot163, trustAnchorArray);
+
+    HcfX509CertChainValidateParams params = { 0 };
+    params.trustAnchors = &trustAnchorArray;
+
+    HcfRevChkOption data[] = { REVOCATION_CHECK_OPTION_PREFER_OCSP, REVOCATION_CHECK_OPTION_ACCESS_NETWORK };
+    params.revocationCheckParam =
+        ConstructHcfRevocationCheckParam(data, sizeof(data) / sizeof(data[0]), &ocspResponderURI);
+    ASSERT_NE(params.revocationCheckParam, nullptr);
+
+    HcfX509CertChainValidateResult result = { 0 };
+    CfResult ret;
+
+    X509OpensslMock::SetMockFlag(true);
+    ResetMockFunction();
+    EXPECT_CALL(X509OpensslMock::GetInstance(), X509_get1_ocsp(_))
+        .WillRepeatedly(Return(nullptr));
+    ret = g_certChainPemSpi163->engineValidate(g_certChainPemSpi163, &params, &result);
+    EXPECT_EQ(ret, CF_ERR_CRYPTO_OPERATION);
+    ResetMockFunction();
+    X509OpensslMock::SetMockFlag(false);
+
+    FreeTrustAnchorArr(trustAnchorArray);
+    FreeHcfRevocationCheckParam(params.revocationCheckParam);
+    CfFree(ocspResponderURI.data);
+    ocspResponderURI.data = nullptr;
 }
 
 static void BuildX509CertMatchParamsData(
@@ -1023,6 +1097,10 @@ HWTEST_F(CryptoX509CertChainTestPart2, HcfX509CreateTrustAnchorWithKeyStoreFuncT
 
     result = HcfX509CreateTrustAnchorWithKeyStoreFunc(&keyStore, &pwd, &trustAnchorArray);
     EXPECT_EQ(result, CF_ERR_CRYPTO_OPERATION);
+
+    pwd.size = strlen(g_testKeystorePwd);
+    result = HcfX509CreateTrustAnchorWithKeyStoreFunc(&keyStore, &pwd, &trustAnchorArray);
+    EXPECT_EQ(result, CF_INVALID_PARAMS);
 }
 
 HWTEST_F(CryptoX509CertChainTestPart2, HcfX509CreateTrustAnchorWithKeyStoreFuncTest002, TestSize.Level0)
@@ -1405,6 +1483,40 @@ HWTEST_F(CryptoX509CertChainTestPart2, HcfParsePKCS12Test005, TestSize.Level0)
     EXPECT_EQ(result, CF_SUCCESS);
     FreeHcfX509P12Collection(p12Collection);
     p12Collection = NULL;
+}
+
+HWTEST_F(CryptoX509CertChainTestPart2, HcfParsePKCS12Test006, TestSize.Level0)
+{
+    CF_LOG_I("HcfParsePKCS12Test006");
+    CfBlob keyStore;
+    CfBlob pwd = { 0 };
+    HcfX509P12Collection *p12Collection = NULL;
+    HcfParsePKCS12Conf conf = { 0 };
+
+    const char *pwdStr = g_testKeystorePwd;
+    uint32_t pwdLen = static_cast<uint32_t>(strlen(pwdStr));
+    pwd.size = pwdLen + 1;
+    pwd.data = static_cast<uint8_t *>(CfMalloc(pwd.size, 0));
+    ASSERT_NE(pwd.data, nullptr);
+    (void)memcpy_s(pwd.data, pwd.size, pwdStr, pwd.size);
+
+    keyStore.data = const_cast<uint8_t *>(g_testChainKeystore);
+    keyStore.size = sizeof(g_testChainKeystore);
+    conf.pwd = &pwd;
+
+    CfResult result = HcfParsePKCS12(&keyStore, &conf, &p12Collection);
+    EXPECT_EQ(result, CF_SUCCESS);
+    EXPECT_NE(p12Collection, nullptr);
+    FreeHcfX509P12Collection(p12Collection);
+    p12Collection = NULL;
+
+    pwd.size = pwdLen;
+    result = HcfParsePKCS12(&keyStore, &conf, &p12Collection);
+    EXPECT_EQ(result, CF_INVALID_PARAMS);
+    EXPECT_EQ(p12Collection, nullptr);
+
+    CfFree(pwd.data);
+    pwd.data = nullptr;
 }
 
 HWTEST_F(CryptoX509CertChainTestPart2, ValidateLocalCrlEndEntityOnlyTest001, TestSize.Level0)

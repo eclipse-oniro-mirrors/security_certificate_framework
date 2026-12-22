@@ -1081,8 +1081,7 @@ X509_CRL *GetCrlFromCert(const HcfX509CertChainValidateParams *params, X509 *x50
         return crl;
     }
 
-    if (params->revocationCheckParam->crlDownloadURI != NULL &&
-        params->revocationCheckParam->crlDownloadURI->data != NULL) {
+    if (CfBlobIsStr(params->revocationCheckParam->crlDownloadURI)) {
         char *url = (char *)params->revocationCheckParam->crlDownloadURI->data;
         if (CfIsUrlValid(url)) {
             crl = X509_CRL_load_http(url, NULL, NULL, HTTP_TIMEOUT);

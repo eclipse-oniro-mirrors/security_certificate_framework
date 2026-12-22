@@ -274,7 +274,7 @@ CfResult HcfCreateTrustAnchorWithKeyStore(
     const CfBlob *keyStore, const CfBlob *pwd, HcfX509TrustAnchorArray **trustAnchorArray)
 {
     if (keyStore == NULL || keyStore->data == NULL || keyStore->size == 0
-        || pwd == NULL || pwd->data == NULL || pwd->size == 0 || trustAnchorArray == NULL) {
+        || !CfBlobIsStr(pwd) || trustAnchorArray == NULL) {
         LOGE("invalid param!");
         return CF_INVALID_PARAMS;
     }
@@ -291,7 +291,7 @@ CfResult HcfCreateTrustAnchorWithKeyStore(
 CfResult HcfParsePKCS12(const CfBlob *keyStore, const HcfParsePKCS12Conf *conf, HcfX509P12Collection **p12Collection)
 {
     if (keyStore == NULL || keyStore->data == NULL || keyStore->size == 0
-        || conf == NULL || conf->pwd == NULL || p12Collection == NULL) {
+        || conf == NULL || !CfBlobIsStr(conf->pwd) || p12Collection == NULL) {
         LOGE("invalid param!");
         return CF_INVALID_PARAMS;
     }

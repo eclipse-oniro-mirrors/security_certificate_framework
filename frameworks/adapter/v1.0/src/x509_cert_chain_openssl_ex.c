@@ -346,7 +346,7 @@ void FreeHcfX509P12Collection(HcfX509P12Collection *p12Collection)
         return;
     }
     if (p12Collection->cert != NULL) {
-        CfFree(p12Collection->cert);
+        CfObjDestroy(p12Collection->cert);
         p12Collection->cert = NULL;
     }
     if (p12Collection->prikey != NULL && p12Collection->prikey->data != NULL) {
@@ -355,7 +355,7 @@ void FreeHcfX509P12Collection(HcfX509P12Collection *p12Collection)
     if (p12Collection->otherCerts != NULL && p12Collection->otherCertsCount != 0) {
         for (uint32_t i = 0; i < p12Collection->otherCertsCount; i++) {
             if (p12Collection->otherCerts[i] != NULL) {
-                CfFree(p12Collection->otherCerts[i]);
+                CfObjDestroy(p12Collection->otherCerts[i]);
                 p12Collection->otherCerts[i] = NULL;
             }
         }
@@ -582,7 +582,7 @@ static HcfX509TrustAnchorArray *MallocTrustAnchorArray(int32_t count)
 CfResult HcfX509CreateTrustAnchorWithKeyStoreFunc(
     const CfBlob *keyStore, const CfBlob *pwd, HcfX509TrustAnchorArray **trustAnchorArray)
 {
-    if (keyStore == NULL || pwd == NULL || trustAnchorArray == NULL) {
+    if (keyStore == NULL || !CfBlobIsStr(pwd) || trustAnchorArray == NULL) {
         LOGE("Invalid params!");
         return CF_INVALID_PARAMS;
     }
@@ -1097,7 +1097,7 @@ static CfResult CopyPkcs12ToBlob(PKCS12 *p12, CfBlob *blob)
 
 static CfResult HcfPkcs12CreatingConfigCheck(const HcfPkcs12CreatingConfig *conf)
 {
-    if (conf == NULL || conf->pwd == NULL || conf->pwd->data == NULL || conf->pwd->size <= 0) {
+    if (conf == NULL || !CfBlobIsStr(conf->pwd)) {
         LOGE("Invalid config or password!");
         return CF_ERR_PARAMETER_CHECK;
     }
@@ -1173,23 +1173,31 @@ CfResult HcfCreatePkcs12Func(HcfX509P12Collection *p12Collection, HcfPkcs12Creat
     return ret;
 }
 
+static bool IsOcspDigestMatch(const CfBlob *ocspDigest, const char *mdName)
+{
+    size_t nameLen = strlen(mdName);
+    if (ocspDigest->size <= nameLen || memcmp(ocspDigest->data, mdName, nameLen) != 0) {
+        return false;
+    }
+    return ocspDigest->data[nameLen] == '\0';
+}
+
 static const EVP_MD *GetHashDigest(const CfBlob *ocspDigest)
 {
-    if (ocspDigest == NULL || ocspDigest->data == NULL) {
+    if (ocspDigest == NULL || ocspDigest->data == NULL || ocspDigest->size == 0) {
         return EVP_sha256();
     }
-    char *mdName = (char *)ocspDigest->data;
-    if (strcmp(mdName, "SHA1") == 0) {
+    if (IsOcspDigestMatch(ocspDigest, "SHA1")) {
         return EVP_sha1();
-    } else if (strcmp(mdName, "SHA224") == 0) {
+    } else if (IsOcspDigestMatch(ocspDigest, "SHA224")) {
         return EVP_sha224();
-    } else if (strcmp(mdName, "SHA256") == 0) {
+    } else if (IsOcspDigestMatch(ocspDigest, "SHA256")) {
         return EVP_sha256();
-    } else if (strcmp(mdName, "SHA384") == 0) {
+    } else if (IsOcspDigestMatch(ocspDigest, "SHA384")) {
         return EVP_sha384();
-    } else if (strcmp(mdName, "SHA512") == 0) {
+    } else if (IsOcspDigestMatch(ocspDigest, "SHA512")) {
         return EVP_sha512();
-    } else if (strcmp(mdName, "MD5") == 0) {
+    } else if (IsOcspDigestMatch(ocspDigest, "MD5")) {
         return EVP_md5();
     }
     return EVP_sha256();

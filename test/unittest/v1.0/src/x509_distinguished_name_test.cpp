@@ -213,6 +213,12 @@ HWTEST_F(X509DistinguishedNameTest, HcfX509DistinguishedNameCreateTest002, TestS
     ret = HcfX509DistinguishedNameCreate(NULL, true, NULL);
     EXPECT_EQ(ret, CF_INVALID_PARAMS);
 
+    // Keep CF_ERR_CRYPTO_OPERATION for an empty string DN to preserve inner API compatibility.
+    uint8_t emptyData = 0;
+    CfBlob emptyStr = { 0, &emptyData };
+    ret = HcfX509DistinguishedNameCreate(&emptyStr, true, &x509Name);
+    EXPECT_EQ(ret, CF_ERR_CRYPTO_OPERATION);
+
     CfBlobDataClearAndFree(&out);
 }
 

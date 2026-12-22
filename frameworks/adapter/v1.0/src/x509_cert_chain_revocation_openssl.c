@@ -589,7 +589,7 @@ static CfResult GetOcspUrl(GetOcspUrlParams *params, int index)
 
     if (url == NULL) {
         if (index == 0) {
-            if (params->revo->ocspResponderURI == NULL || params->revo->ocspResponderURI->data == NULL) {
+            if (!CfBlobIsStr(params->revo->ocspResponderURI)) {
                 LOGE("Unable to get url.");
                 X509_email_free(ocspList);
                 return CF_ERR_CRYPTO_OPERATION;
