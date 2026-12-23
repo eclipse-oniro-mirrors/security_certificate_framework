@@ -14,6 +14,7 @@
  */
 
 #include "openssl/x509.h"
+#include "openssl/asn1.h"
 #include "openssl/asn1t.h"
 #include "cf_log.h"
 #include "cf_memory.h"
@@ -212,6 +213,54 @@ void FreeHmAttestationRecord(AttestationRecord *record)
     record->claims = NULL;
     HmApplicationIdType_free(record->appId);
     CfFree(record);
+}
+
+/*
+ * ASN1_get_object() return value flags. OpenSSL only defines
+ * V_ASN1_CONSTRUCTED (0x20) in its public header; the error bit (0x80)
+ * and indefinite-length bit (0x01) are part of the function contract
+ * but have no public macro names (see crypto/asn1/asn1_lib.c).
+ */
+#define ASN1_GET_OBJECT_ERROR 0x80
+#define ASN1_GET_OBJECT_INDEFINITE 0x01
+
+static CfResult PrescanSequenceElements(const unsigned char *data, int dataLen, int maxCount)
+{
+    if (data == NULL || dataLen <= 0) {
+        return CF_ERR_INVALID_EXTENSION;
+    }
+    const unsigned char *p = data;
+    const unsigned char *end = data + dataLen;
+    long seqLen = 0;
+    int tag = 0;
+    int xclass = 0;
+    int ret = ASN1_get_object(&p, &seqLen, &tag, &xclass, dataLen);
+    if ((ret & ASN1_GET_OBJECT_ERROR) != 0 || (ret & ASN1_GET_OBJECT_INDEFINITE) != 0 ||
+        (ret & V_ASN1_CONSTRUCTED) == 0 || tag != V_ASN1_SEQUENCE || xclass != V_ASN1_UNIVERSAL ||
+        seqLen < 0 || p > end || seqLen > (long)(end - p)) {
+        return CF_ERR_INVALID_EXTENSION;
+    }
+    const unsigned char *elemEnd = p + seqLen;
+    int total = 0;
+    while (p < elemEnd) {
+        long contentLen = 0;
+        int elemTag = 0;
+        int elemClass = 0;
+        int elemRet = ASN1_get_object(&p, &contentLen, &elemTag, &elemClass, (long)(elemEnd - p));
+        if ((elemRet & ASN1_GET_OBJECT_ERROR) != 0 || (elemRet & ASN1_GET_OBJECT_INDEFINITE) != 0 ||
+            contentLen < 0 || p > elemEnd || (long)(elemEnd - p) < contentLen) {
+            return CF_ERR_INVALID_EXTENSION;
+        }
+        total++;
+        if (total > maxCount) {
+            return CF_ERR_INVALID_EXTENSION;
+        }
+        p += contentLen;
+    }
+    if (p != elemEnd) {
+        return CF_ERR_INVALID_EXTENSION;
+    }
+    return CF_SUCCESS;
 }
 
 static CfResult Asn1typeGetInteger(ASN1_TYPE *asn1Type, int64_t *value)
@@ -460,13 +509,17 @@ static CfResult ParseAttestationExt(X509_EXTENSION *extension, AttestationRecord
         LOGE("extValueLen = %{public}d\n", extValueLen);
         return CF_ERR_EXTENSION_NOT_EXIST;
     }
+    CfResult ret = PrescanSequenceElements(data, extValueLen, MAX_ATTESTATION_CLAIM_NUM + 1);
+    if (ret != CF_SUCCESS) {
+        LOGE("prescan attestation ext failed, ret = %{public}d\n", ret);
+        return ret;
+    }
     STACK_OF(ASN1_TYPE) *exts = d2i_ASN1_SEQUENCE_ANY(NULL, &data, extValueLen);
     if (exts == NULL) {
         LOGE("d2i_ASN1_SEQUENCE_ANY failed\n");
         return CF_ERR_INVALID_EXTENSION;
     }
 
-    CfResult ret;
     int extCount = sk_ASN1_TYPE_num(exts);
     if (extCount <= 0) {
         LOGE("exts has no element\n");
@@ -595,6 +648,11 @@ static CfResult GetDeviceActivationExts(X509_EXTENSION *extension, STACK_OF(ASN1
     if (extValueLen == 0 || data == NULL) {
         LOGE("extValueLen = %{public}d\n", extValueLen);
         return CF_ERR_EXTENSION_NOT_EXIST;
+    }
+    CfResult ret = PrescanSequenceElements(data, extValueLen, MAX_DEVICE_ACTIVATION_ITEM_NUM);
+    if (ret != CF_SUCCESS) {
+        LOGE("prescan device activation ext failed, ret = %{public}d\n", ret);
+        return ret;
     }
     STACK_OF(ASN1_TYPE) *tmpExts = d2i_ASN1_SEQUENCE_ANY(NULL, &data, extValueLen);
     if (tmpExts == NULL) {

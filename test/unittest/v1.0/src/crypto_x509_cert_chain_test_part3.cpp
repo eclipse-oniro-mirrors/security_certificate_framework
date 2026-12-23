@@ -981,7 +981,6 @@ HWTEST_F(CryptoX509CertChainTestPart3, HcfAllowDownloadIntermediateCaTest002, Te
     EXPECT_EQ(ret, CF_INVALID_PARAMS);
 
     FreeValidateResult(result);
-    X509_free(downloadCert);
     FreeX509CertMatchParamsData(&pCertChainValidateParams);
     CfObjDestroy(certChainSpi);
 }
@@ -1276,11 +1275,6 @@ HWTEST_F(CryptoX509CertChainTestPart3, HcfAllowDownloadIntermediateCaTest009, Te
     EXPECT_EQ(ret, CF_ERR_CRYPTO_OPERATION);
     X509OpensslMock::SetMockFlag(false);
 
-    X509_free(downloadCert6);
-    X509_free(downloadCert5);
-    X509_free(downloadCert4);
-    X509_free(downloadCert3);
-    X509_free(downloadCert2);
     FreeValidateResult(result);
     FreeX509CertMatchParamsData(&pCertChainValidateParams);
     CfObjDestroy(certChainSpi);

@@ -278,6 +278,10 @@ static CfResult GetEncryptedContentData(HcfCmsGenerator *self, CfBlob *out)
 
 CfResult HcfCreateCmsGenerator(HcfCmsContentType type, HcfCmsGenerator **cmsGenerator)
 {
+    if (cmsGenerator == NULL) {
+        LOGE("Invalid input parameter.");
+        return CF_INVALID_PARAMS;
+    }
     const HcfCmsGeneratorFuncSet *func = FindAbility(type);
     if (func == NULL) {
         LOGE("Func is null!");

@@ -1658,10 +1658,18 @@ void FreeCmsParserSignedDataOptions(HcfCmsParserSignedDataOptions *options)
     if (options == nullptr) {
         return;
     }
-    options->trustCerts = nullptr;
-    options->signerCerts = nullptr;
-    CfBlobDataFree(options->contentData);
-    options->contentDataFormat = BINARY;
+    if (options->trustCerts != nullptr) {
+        CF_FREE_PTR(options->trustCerts->data);
+        CF_FREE_PTR(options->trustCerts);
+    }
+    if (options->signerCerts != nullptr) {
+        CF_FREE_PTR(options->signerCerts->data);
+        CF_FREE_PTR(options->signerCerts);
+    }
+    if (options->contentData != nullptr) {
+        CfBlobDataFree(options->contentData);
+        CF_FREE_PTR(options->contentData);
+    }
     CfFree(options);
     options = nullptr;
 }
@@ -1883,7 +1891,10 @@ void FreeCmsParserDecryptEnvelopedDataOptions(HcfCmsParserDecryptEnvelopedDataOp
     }
     FreePrivateKeyInfo(options->privateKey);
     options->cert = nullptr;
-    CfBlobDataFree(options->encryptedContentData);
+    if (options->encryptedContentData != nullptr) {
+        CfBlobDataFree(options->encryptedContentData);
+        CF_FREE_PTR(options->encryptedContentData);
+    }
     options->contentDataFormat = BINARY;
     CF_FREE_PTR(options);
     options = nullptr;

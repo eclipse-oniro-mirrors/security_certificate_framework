@@ -762,6 +762,11 @@ static RevocationCache *RefreshCache(RevocationCache *cur, const char *cfgPath)
         return cur;
     }
     RevocationCache *fresh = LoadCacheFile(cfgPath, buf, bufLen);
+    if (fresh == NULL) {
+        LOGW("revocation: build cache failed, keep current cache, will retry later");
+        CF_FREE_PTR(buf);
+        return cur;
+    }
     FreeRevocationCache(cur);
     CF_FREE_PTR(buf);
     return fresh;

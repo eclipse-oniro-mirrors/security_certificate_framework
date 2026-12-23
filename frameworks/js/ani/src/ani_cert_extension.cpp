@@ -25,8 +25,10 @@ CertExtensionImpl::CertExtensionImpl(CfObject *object) : object_(object) {}
 
 CertExtensionImpl::~CertExtensionImpl()
 {
-    CfObjDestroy(this->object_);
-    this->object_ = nullptr;
+    if (this->object_ != nullptr) {
+        this->object_->destroy(&this->object_);
+        this->object_ = nullptr;
+    }
 }
 
 EncodingBlob CertExtensionImpl::GetEncoded()

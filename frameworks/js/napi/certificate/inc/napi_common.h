@@ -70,7 +70,7 @@ CfResult NapiGetArrayBaseInfoEx(napi_env env, napi_value arg, const NapiParamInf
     char **errMsg);
 CfResult NapiGetStringArrayEx(napi_env env, napi_value arg, const NapiParamInfo *info, HcfStringArray &value,
     char **errMsg);
-CfResult NapiGetBlobArrayNoCopy(napi_env env, napi_value arg, const NapiParamInfo *info, CfBlobArray &value,
+CfResult NapiGetBlobArrayEx(napi_env env, napi_value arg, const NapiParamInfo *info, CfBlobArray &value,
     char **errMsg);
 CfResult NapiGetInt32ArrayEx(napi_env env, napi_value arg, const NapiParamInfo *info, HcfInt32Array &value,
     char **errMsg);
