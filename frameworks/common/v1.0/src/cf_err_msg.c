@@ -33,12 +33,13 @@ void CfBuildErrorMsg(char **errMsg, const char *format, ...)
     }
     va_list args;
     va_start(args, format);
-    if (vsnprintf_s(buf, CF_MAX_PARAM_ERR_MSG_LEN, CF_MAX_PARAM_ERR_MSG_LEN - 1, format, args) <= 0) {
+    int ret = vsnprintf_s(buf, CF_MAX_PARAM_ERR_MSG_LEN, CF_MAX_PARAM_ERR_MSG_LEN - 1, format, args);
+    va_end(args);
+    if (ret <= 0) {
         LOGE("CfBuildErrorMsg vsnprintf_s failed");
         CF_FREE_PTR(buf);
         return;
     }
-    va_end(args);
     *errMsg = buf;
     LOGE("%{public}s", buf);
 }

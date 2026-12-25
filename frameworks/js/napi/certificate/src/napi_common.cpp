@@ -27,7 +27,7 @@
 
 namespace OHOS {
 namespace CertFramework {
-CfResult NapiGetBlobElementNoCopy(napi_env env, napi_value element, const char *name, CfBlob &value, char **errMsg);
+CfResult NapiGetBlobElementCopy(napi_env env, napi_value element, const char *name, CfBlob &value, char **errMsg);
 static bool GetCallback(napi_env env, napi_value object, napi_ref *callBack)
 {
     napi_valuetype valueType = napi_undefined;
@@ -303,7 +303,7 @@ CfResult NapiGetBlobValueEx(napi_env env, napi_value arg, const char *name, CfBl
         return ret;
     }
 
-    return NapiGetBlobElementNoCopy(env, obj, name, value, errMsg);
+    return NapiGetBlobElementCopy(env, obj, name, value, errMsg);
 }
 
 CfResult NapiGetArrayBaseInfoEx(napi_env env, napi_value arg, const NapiParamInfo *info, NapiArrayBaseInfo *out,
@@ -381,7 +381,7 @@ CfResult NapiGetStringArrayEx(napi_env env, napi_value arg, const NapiParamInfo 
     return CF_SUCCESS;
 }
 
-CfResult NapiGetBlobElementNoCopy(napi_env env, napi_value element, const char *name, CfBlob &value, char **errMsg)
+CfResult NapiGetBlobElementCopy(napi_env env, napi_value element, const char *name, CfBlob &value, char **errMsg)
 {
     bool isTypedArray = false;
     if (napi_is_typedarray(env, element, &isTypedArray) != napi_ok) {
@@ -409,41 +409,72 @@ CfResult NapiGetBlobElementNoCopy(napi_env env, napi_value element, const char *
         return CF_INVALID_PARAMS;
     }
 
-    value.data = static_cast<uint8_t *>(rawData);
-    value.size = length;
+    if (length > UINT32_MAX) {
+        CfBuildErrorMsg(errMsg, "'%s': data is too large", name);
+        return CF_ERR_PARAMETER_CHECK;
+    }
+    value.size = static_cast<uint32_t>(length);
+    value.data = nullptr;
+    if (value.size == 0) {
+        return CF_SUCCESS;
+    }
+    value.data = static_cast<uint8_t *>(CfMallocEx(value.size));
+    if (value.data == nullptr) {
+        value.size = 0;
+        CfBuildErrorMsg(errMsg, "'%s': allocate memory failed", name);
+        return CF_ERR_MALLOC;
+    }
+    if (memcpy_s(value.data, value.size, rawData, value.size) != EOK) {
+        CfFree(value.data);
+        value.data = nullptr;
+        value.size = 0;
+        CfBuildErrorMsg(errMsg, "'%s': copy data failed", name);
+        return CF_ERR_COPY;
+    }
     return CF_SUCCESS;
 }
 
-CfResult NapiGetBlobArrayNoCopy(napi_env env, napi_value arg, const NapiParamInfo *info, CfBlobArray &value,
+CfResult NapiGetBlobArrayEx(napi_env env, napi_value arg, const NapiParamInfo *info, CfBlobArray &value,
     char **errMsg)
 {
+    value.count = 0;
+    value.data = nullptr;
+
     NapiArrayBaseInfo arrayInfo = {nullptr, 0};
     CfResult ret = NapiGetArrayBaseInfoEx(env, arg, info, &arrayInfo, errMsg);
     if (ret != CF_SUCCESS) {
         return ret;
     }
 
+    if (arrayInfo.length > (UINT32_MAX / sizeof(CfBlob))) {
+        CfBuildErrorMsg(errMsg, "'%s': array length %u is too large", info->name, arrayInfo.length);
+        return CF_ERR_PARAMETER_CHECK;
+    }
     value.data = static_cast<CfBlob *>(CfMallocEx(arrayInfo.length * sizeof(CfBlob)));
     if (value.data == nullptr) {
         CfBuildErrorMsg(errMsg, "'%s': allocate memory failed", info->name);
         return CF_ERR_MALLOC;
     }
 
+    uint32_t copiedCount = 0;
     for (uint32_t i = 0; i < arrayInfo.length; ++i) {
         napi_value element;
         if (napi_get_element(env, arrayInfo.obj, i, &element) != napi_ok) {
-            CfFree(value.data);
-            value.data = nullptr;
             CfBuildErrorMsg(errMsg, "'%s': get element %u failed", info->name, i);
-            return CF_ERR_NAPI;
+            ret = CF_ERR_NAPI;
+            break;
         }
 
-        ret = NapiGetBlobElementNoCopy(env, element, info->name, value.data[i], errMsg);
+        ret = NapiGetBlobElementCopy(env, element, info->name, value.data[i], errMsg);
         if (ret != CF_SUCCESS) {
-            CfFree(value.data);
-            value.data = nullptr;
-            return ret;
+            break;
         }
+        copiedCount = i + 1;
+    }
+    if (ret != CF_SUCCESS) {
+        FreeCfBlobArray(value.data, copiedCount);
+        value.data = nullptr;
+        return ret;
     }
 
     value.count = arrayInfo.length;

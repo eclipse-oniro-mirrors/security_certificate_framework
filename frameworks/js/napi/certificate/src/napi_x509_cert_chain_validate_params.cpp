@@ -709,7 +709,7 @@ static CfResult GetRevokedParamsFieldsEx(napi_env env, napi_value obj, HcfX509Ce
     NapiParamInfo ocspResponsesInfo = {
         CERT_REVOKED_TAG_OCSP_RESPONSES.c_str(), false, 1, MAX_OCSP_RESPONSE_COUNT, NULL
     };
-    ret = NapiGetBlobArrayNoCopy(env, obj, &ocspResponsesInfo, param->ocspResponses, errMsg);
+    ret = NapiGetBlobArrayEx(env, obj, &ocspResponsesInfo, param->ocspResponses, errMsg);
     if (ret != CF_SUCCESS && ret != CF_NOT_EXIST) {
         return ret;
     }
@@ -893,7 +893,9 @@ static void FreeX509CertRevokedParams(HcfX509CertRevokedParams *&param)
 
     CfFree(param->revocationFlags.data);
     CfFree(param->crls.data);
-    CfFree(param->ocspResponses.data);
+    FreeCfBlobArray(param->ocspResponses.data, param->ocspResponses.count);
+    param->ocspResponses.data = nullptr;
+    param->ocspResponses.count = 0;
     CfFree(param);
 
     param = nullptr;
@@ -904,6 +906,7 @@ void FreeX509CertValidatorParams(HcfX509CertValidatorParams &param)
     CfFree(param.untrustedCerts.data);
     CfFree(param.trustedCerts.data);
     CfFree(param.date);
+    CfFree(param.userId.data);
     CfFree(param.ignoreErrs.data);
     NapiFreeStringArray(param.hostnames);
     NapiFreeStringArray(param.emailAddresses);

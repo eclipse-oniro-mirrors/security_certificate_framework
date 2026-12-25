@@ -225,6 +225,7 @@ array<X509CRLEntry> X509CRLImpl::GetRevokedCertsSync()
         HcfX509CrlEntry *crlEntry = reinterpret_cast<HcfX509CrlEntry *>(entrysOut.data[i].data);
         entrys[i] = make_holder<X509CRLEntryImpl, X509CRLEntry>(crlEntry);
     }
+    CF_FREE_PTR(entrysOut.data);
     return entrys;
 }
 

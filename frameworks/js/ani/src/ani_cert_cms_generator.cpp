@@ -594,6 +594,7 @@ array<X509Cert> CmsParserImpl::GetCertsSync(CmsCertType type)
     for (size_t i = 0; i < hcfCerts.count; i++) {
         certs[i] = make_holder<X509CertImpl, X509Cert>(hcfCerts.data[i]);
     }
+    CF_FREE_PTR(hcfCerts.data);
     return certs;
 }
 

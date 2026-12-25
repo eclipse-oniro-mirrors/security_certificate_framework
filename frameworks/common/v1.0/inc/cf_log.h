@@ -65,7 +65,7 @@ static void CfPrintLog(const char *level, const char *file, int line, const char
     char buf[CF_LOG_BUF_SIZE + 1] = {};
     char *dst = buf;
     const char *src = fmt;
-    while (*src && (size_t)(dst - buf) < sizeof(buf)) {
+    while (*src && (size_t)(dst - buf) < sizeof(buf) - 1) {
         if (strncmp(src, CF_PUBLIC_TAG, publicTagLen) == 0) {
             src += publicTagLen;
         } else {

@@ -16,9 +16,11 @@
 
 #include <string>
 #include <cstdio>
+#include <vector>
 #include <gtest/gtest.h>
 #include <openssl/pem.h>
 #include <openssl/crypto.h>
+#include <openssl/objects.h>
 #include "securec.h"
 #include "cf_memory.h"
 #include "hm_attestation_cert_verify.h"
@@ -2495,6 +2497,236 @@ HWTEST_F(CfAttestationTest, CfAttestationTest046, TestSize.Level0)
     HcfAttestInfoFree(info);
     HcfAttestFreeVerifyParam(param);
     CfFree(chain);
+}
+
+static void AppendDerLength(std::vector<uint8_t> &out, size_t len)
+{
+    if (len < 0x80) {
+        out.push_back(static_cast<uint8_t>(len));
+    } else if (len <= 0xFF) {
+        out.push_back(0x81);
+        out.push_back(static_cast<uint8_t>(len));
+    } else {
+        out.push_back(0x82);
+        // Each byte holds 8 bits; encode the length as two big-endian bytes.
+        out.push_back(static_cast<uint8_t>((len >> 8) & 0xFF));
+        out.push_back(static_cast<uint8_t>(len & 0xFF));
+    }
+}
+
+static std::vector<uint8_t> BuildDerSequence(const std::vector<uint8_t> &content)
+{
+    std::vector<uint8_t> out;
+    out.push_back(0x30);
+    AppendDerLength(out, content.size());
+    out.insert(out.end(), content.begin(), content.end());
+    return out;
+}
+
+static X509 *CreateX509WithRawExt(const char *oid, const std::vector<uint8_t> &der)
+{
+    X509 *cert = X509_new();
+    if (cert == nullptr) {
+        return nullptr;
+    }
+    ASN1_OBJECT *obj = OBJ_txt2obj(oid, 1);
+    ASN1_OCTET_STRING *value = ASN1_OCTET_STRING_new();
+    if (obj == nullptr || value == nullptr) {
+        ASN1_OBJECT_free(obj);
+        ASN1_OCTET_STRING_free(value);
+        X509_free(cert);
+        return nullptr;
+    }
+    if (!der.empty() &&
+        ASN1_OCTET_STRING_set(value, der.data(), static_cast<int>(der.size())) != 1) {
+        ASN1_OBJECT_free(obj);
+        ASN1_OCTET_STRING_free(value);
+        X509_free(cert);
+        return nullptr;
+    }
+    X509_EXTENSION *ext = X509_EXTENSION_create_by_OBJ(nullptr, obj, 0, value);
+    ASN1_OBJECT_free(obj);
+    ASN1_OCTET_STRING_free(value);
+    if (ext == nullptr) {
+        X509_free(cert);
+        return nullptr;
+    }
+    if (X509_add_ext(cert, ext, -1) != 1) {
+        X509_EXTENSION_free(ext);
+        X509_free(cert);
+        return nullptr;
+    }
+    X509_EXTENSION_free(ext);
+    return cert;
+}
+
+static std::vector<uint8_t> BuildAttestationExt(uint32_t claimNum)
+{
+    std::vector<uint8_t> content = { 0x02, 0x01, 0x01 };
+    const uint8_t claim[] = {
+        0x30, 0x0A, 0x02, 0x01, 0x00, 0x06, 0x02, 0x2A, 0x03, 0x02, 0x01, 0x01
+    };
+    for (uint32_t i = 0; i < claimNum; i++) {
+        content.insert(content.end(), claim, claim + sizeof(claim));
+    }
+    return BuildDerSequence(content);
+}
+
+static std::vector<uint8_t> BuildDeviceActivationExt(uint32_t itemNum)
+{
+    std::vector<uint8_t> content;
+    const uint8_t item[] = {
+        0x30, 0x07, 0x06, 0x02, 0x2A, 0x03, 0x02, 0x01, 0x01
+    };
+    for (uint32_t i = 0; i < itemNum; i++) {
+        content.insert(content.end(), item, item + sizeof(item));
+    }
+    return BuildDerSequence(content);
+}
+
+static const char *ATTESTATION_EXT_OID_STR = "1.3.6.1.4.1.2011.2.376.1.3";
+static const char *DEVICE_ACTIVATION_EXT_OID_STR = "1.3.6.1.4.1.2011.2.376.1.5";
+
+/**
+ * @tc.name: CfAttestationTest047
+ * @tc.desc: Attestation prescan accepts normal sequence and rejects empty sequence
+ * @tc.type: FUNC
+ * @tc.require: NA
+ */
+HWTEST_F(CfAttestationTest, CfAttestationTest047, TestSize.Level0)
+{
+    const std::vector<uint8_t> validAttestation = { 0x30, 0x03, 0x02, 0x01, 0x05 };
+    X509 *cert = CreateX509WithRawExt(ATTESTATION_EXT_OID_STR, validAttestation);
+    ASSERT_NE(cert, nullptr);
+    AttestationRecord *record = nullptr;
+    EXPECT_EQ(GetHmAttestationRecord(cert, &record), CF_SUCCESS);
+    ASSERT_NE(record, nullptr);
+    FreeHmAttestationRecord(record);
+    X509_free(cert);
+
+    const std::vector<uint8_t> emptySeq = { 0x30, 0x00 };
+    cert = CreateX509WithRawExt(ATTESTATION_EXT_OID_STR, emptySeq);
+    ASSERT_NE(cert, nullptr);
+    record = nullptr;
+    EXPECT_EQ(GetHmAttestationRecord(cert, &record), CF_ERR_EXTENSION_NOT_EXIST);
+    FreeHmAttestationRecord(record);
+    X509_free(cert);
+
+    const std::vector<uint8_t> validItem = {
+        0x30, 0x07, 0x06, 0x02, 0x2A, 0x03, 0x02, 0x01, 0x01
+    };
+    cert = CreateX509WithRawExt(DEVICE_ACTIVATION_EXT_OID_STR, BuildDerSequence(validItem));
+    ASSERT_NE(cert, nullptr);
+    DeviceActivationCertExt *activation = nullptr;
+    EXPECT_EQ(GetDeviceActivationCertExt(cert, &activation), CF_SUCCESS);
+    ASSERT_NE(activation, nullptr);
+    FreeDeviveActiveCertExt(activation);
+    X509_free(cert);
+
+    cert = CreateX509WithRawExt(DEVICE_ACTIVATION_EXT_OID_STR, emptySeq);
+    ASSERT_NE(cert, nullptr);
+    activation = nullptr;
+    EXPECT_EQ(GetDeviceActivationCertExt(cert, &activation), CF_ERR_EXTENSION_NOT_EXIST);
+    FreeDeviveActiveCertExt(activation);
+    X509_free(cert);
+}
+
+/**
+ * @tc.name: CfAttestationTest048
+ * @tc.desc: Attestation prescan ignores trailing bytes like d2i and rejects malformed sequence encodings
+ * @tc.type: FUNC
+ * @tc.require: NA
+ */
+HWTEST_F(CfAttestationTest, CfAttestationTest048, TestSize.Level0)
+{
+    const std::vector<uint8_t> attTrailing = { 0x30, 0x03, 0x02, 0x01, 0x05, 0xFF };
+    X509 *cert = CreateX509WithRawExt(ATTESTATION_EXT_OID_STR, attTrailing);
+    ASSERT_NE(cert, nullptr);
+    AttestationRecord *record = nullptr;
+    EXPECT_EQ(GetHmAttestationRecord(cert, &record), CF_SUCCESS);
+    ASSERT_NE(record, nullptr);
+    FreeHmAttestationRecord(record);
+    X509_free(cert);
+
+    const std::vector<uint8_t> devTrailing = {
+        0x30, 0x09, 0x30, 0x07, 0x06, 0x02, 0x2A, 0x03, 0x02, 0x01, 0x01, 0xFF
+    };
+    cert = CreateX509WithRawExt(DEVICE_ACTIVATION_EXT_OID_STR, devTrailing);
+    ASSERT_NE(cert, nullptr);
+    DeviceActivationCertExt *activation = nullptr;
+    EXPECT_EQ(GetDeviceActivationCertExt(cert, &activation), CF_SUCCESS);
+    ASSERT_NE(activation, nullptr);
+    FreeDeviveActiveCertExt(activation);
+    X509_free(cert);
+
+    const std::vector<std::vector<uint8_t>> malformedCases = {
+        { 0x30, 0x80, 0x02, 0x01, 0x05, 0x00, 0x00 },           // indefinite length
+        { 0x30, 0x84, 0x7F, 0xFF, 0xFF, 0xFF, 0x02, 0x01, 0x05 }, // overlong length
+        { 0x30, 0x05, 0x02, 0x01, 0x05 },                       // truncated sequence
+    };
+    for (const auto &der : malformedCases) {
+        cert = CreateX509WithRawExt(ATTESTATION_EXT_OID_STR, der);
+        ASSERT_NE(cert, nullptr);
+        record = nullptr;
+        EXPECT_EQ(GetHmAttestationRecord(cert, &record), CF_ERR_INVALID_EXTENSION);
+        FreeHmAttestationRecord(record);
+        X509_free(cert);
+
+        cert = CreateX509WithRawExt(DEVICE_ACTIVATION_EXT_OID_STR, der);
+        ASSERT_NE(cert, nullptr);
+        activation = nullptr;
+        EXPECT_EQ(GetDeviceActivationCertExt(cert, &activation), CF_ERR_INVALID_EXTENSION);
+        FreeDeviveActiveCertExt(activation);
+        X509_free(cert);
+    }
+}
+
+/**
+ * @tc.name: CfAttestationTest049
+ * @tc.desc: Attestation prescan enforces claim count boundary
+ * @tc.type: FUNC
+ * @tc.require: NA
+ */
+HWTEST_F(CfAttestationTest, CfAttestationTest049, TestSize.Level0)
+{
+    X509 *cert = CreateX509WithRawExt(ATTESTATION_EXT_OID_STR, BuildAttestationExt(128));
+    ASSERT_NE(cert, nullptr);
+    AttestationRecord *record = nullptr;
+    EXPECT_EQ(GetHmAttestationRecord(cert, &record), CF_SUCCESS);
+    ASSERT_NE(record, nullptr);
+    FreeHmAttestationRecord(record);
+    X509_free(cert);
+
+    cert = CreateX509WithRawExt(ATTESTATION_EXT_OID_STR, BuildAttestationExt(129));
+    ASSERT_NE(cert, nullptr);
+    record = nullptr;
+    EXPECT_EQ(GetHmAttestationRecord(cert, &record), CF_ERR_INVALID_EXTENSION);
+    FreeHmAttestationRecord(record);
+    X509_free(cert);
+}
+
+/**
+ * @tc.name: CfAttestationTest050
+ * @tc.desc: Device activation prescan enforces item count boundary
+ * @tc.type: FUNC
+ * @tc.require: NA
+ */
+HWTEST_F(CfAttestationTest, CfAttestationTest050, TestSize.Level0)
+{
+    X509 *cert = CreateX509WithRawExt(DEVICE_ACTIVATION_EXT_OID_STR, BuildDeviceActivationExt(32));
+    ASSERT_NE(cert, nullptr);
+    DeviceActivationCertExt *activation = nullptr;
+    EXPECT_EQ(GetDeviceActivationCertExt(cert, &activation), CF_SUCCESS);
+    ASSERT_NE(activation, nullptr);
+    FreeDeviveActiveCertExt(activation);
+    X509_free(cert);
+
+    cert = CreateX509WithRawExt(DEVICE_ACTIVATION_EXT_OID_STR, BuildDeviceActivationExt(33));
+    ASSERT_NE(cert, nullptr);
+    activation = nullptr;
+    EXPECT_EQ(GetDeviceActivationCertExt(cert, &activation), CF_ERR_INVALID_EXTENSION);
+    FreeDeviveActiveCertExt(activation);
+    X509_free(cert);
 }
 
 } // namespace

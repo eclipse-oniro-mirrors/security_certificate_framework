@@ -26,6 +26,9 @@ X509CertImpl::X509CertImpl() {}
 
 X509CertImpl::X509CertImpl(HcfX509Certificate *cert, bool owner /* = true */) : cert_(cert), owner_(owner)
 {
+    if (this->cert_ == nullptr) {
+        return;
+    }
     CfEncodingBlob encodingBlob = {};
     CfResult res = this->cert_->base.getEncoded(&(this->cert_->base), &encodingBlob);
     if (res != CF_SUCCESS) {
@@ -46,8 +49,10 @@ X509CertImpl::~X509CertImpl()
         CfObjDestroy(this->cert_);
         this->cert_ = nullptr;
     }
-    CfObjDestroy(this->object_);
-    this->object_ = nullptr;
+    if (this->object_ != nullptr) {
+        this->object_->destroy(&this->object_);
+        this->object_ = nullptr;
+    }
 }
 
 int64_t X509CertImpl::GetX509CertObj()

@@ -137,6 +137,7 @@ static void FreeCmsDoFinalCtx(napi_env env, CmsDoFinalCtx *ctx)
     }
     if (ctx->content != nullptr) {
         CfBlobDataClearAndFree(ctx->content);
+        CfFree(ctx->content);
         ctx->content = nullptr;
     }
     if (ctx->options != nullptr) {
@@ -567,6 +568,7 @@ static napi_value GetDoFinalResult(napi_env env, NapiCertCmsGenerator *napiCmsGe
     if (ret != CF_SUCCESS) {
         NAPI_LOG_THROW(env, ret, "Cms do final fail.");
         CfBlobDataClearAndFree(content);
+        CfFree(content);
         FreeCmsGeneratorOptions(options);
         return nullptr;
     }
@@ -578,6 +580,7 @@ static napi_value GetDoFinalResult(napi_env env, NapiCertCmsGenerator *napiCmsGe
     }
     CfBlobDataClearAndFree(&outBlob);
     CfBlobDataClearAndFree(content);
+    CfFree(content);
     FreeCmsGeneratorOptions(options);
     return instance;
 }
@@ -609,6 +612,7 @@ napi_value NapiCertCmsGenerator::DoFinalSync(napi_env env, napi_callback_info in
     if (options == nullptr) {
         napi_throw(env, CertGenerateBusinessError(env, CF_ERR_MALLOC, "malloc options failed!"));
         CfBlobDataFree(content);
+        CfFree(content);
         return nullptr;
     }
     options->dataFormat = BINARY;
@@ -619,6 +623,7 @@ napi_value NapiCertCmsGenerator::DoFinalSync(napi_env env, napi_callback_info in
             napi_throw(env, CertGenerateBusinessError(env, CF_INVALID_PARAMS,
             "GetCmsGeneratorOptionsFromValue failed!"));
             CfBlobDataFree(content);
+            CfFree(content);
             FreeCmsGeneratorOptions(options);
             return nullptr;
         }

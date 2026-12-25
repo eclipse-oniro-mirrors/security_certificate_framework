@@ -237,6 +237,7 @@ array<X509Cert> X509CertChainImpl::GetCertList()
     for (uint32_t i = 0; i < certs.count; i++) {
         result[i] = make_holder<X509CertImpl, X509Cert>(certs.data[i]);
     }
+    CF_FREE_PTR(certs.data);
     return result;
 }
 
