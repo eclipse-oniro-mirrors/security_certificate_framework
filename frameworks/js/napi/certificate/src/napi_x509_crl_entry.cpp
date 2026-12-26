@@ -125,7 +125,10 @@ static bool CreateCallbackAndPromise(
             return false;
         }
     } else {
-        napi_create_promise(env, &context->deferred, &context->promise);
+        if (napi_create_promise(env, &context->deferred, &context->promise) != napi_ok) {
+            NAPI_LOG_THROW(env, CF_ERR_NAPI, "x509 crl entry: create promise failed!");
+            return false;
+        }
     }
     return true;
 }
@@ -202,10 +205,16 @@ napi_value NapiX509CrlEntry::GetEncoded(napi_env env, napi_callback_info info)
         return nullptr;
     }
 
-    napi_create_async_work(env, nullptr, CertGetResourceName(env, "GetEncoded"), GetEncodedExecute, GetEncodedComplete,
-        static_cast<void *>(context), &context->asyncWork);
+    napi_status ret = napi_create_async_work(env, nullptr, CertGetResourceName(env, "GetEncoded"), GetEncodedExecute,
+        GetEncodedComplete, static_cast<void *>(context), &context->asyncWork);
+    if (ret != napi_ok) {
+        return HandleAsyncWorkFailure(env, context, FreeCryptoFwkCtx, "create async work failed!");
+    }
 
-    napi_queue_async_work(env, context->asyncWork);
+    ret = napi_queue_async_work(env, context->asyncWork);
+    if (ret != napi_ok) {
+        return HandleAsyncWorkFailure(env, context, FreeCryptoFwkCtx, "queue async work failed!");
+    }
     if (context->asyncType == ASYNC_TYPE_PROMISE) {
         return context->promise;
     } else {
@@ -254,8 +263,7 @@ napi_value NapiX509CrlEntry::GetCertificateIssuer(napi_env env, napi_callback_in
     HcfX509CrlEntry *x509CrlEntry = GetX509CrlEntry();
     CfResult ret = x509CrlEntry->getCertIssuer(x509CrlEntry, blob);
     if (ret != CF_SUCCESS) {
-        napi_throw(env, CertGenerateBusinessError(env, ret, "get subject name failed"));
-        LOGE("get cert issuer failed!");
+        NAPI_LOG_THROW(env, ret, "get cert issuer failed");
         CfFree(blob);
         blob = nullptr;
         return nullptr;
@@ -425,7 +433,7 @@ napi_value NapiX509CrlEntry::GetExtensionsObject(napi_env env, napi_callback_inf
     if (encodingBlob == nullptr) {
         LOGE("malloc encoding blob failed!");
         CfBlobDataFree(&blob);
-        napi_throw(env, CertGenerateBusinessError(env, CF_ERR_MALLOC, "CfMalloc failed"));
+        NAPI_LOG_THROW(env, CF_ERR_MALLOC, "CfMalloc failed");
         return nullptr;
     }
     if (!ConvertBlobToEncodingBlob(blob, encodingBlob)) {
@@ -471,7 +479,7 @@ napi_value NapiX509CrlEntry::GetCertIssuerX500DistinguishedName(napi_env env, na
         LOGE("getIssuerDN failed!");
         CfObjDestroy(x509NameUtf8);
         x509NameUtf8 = nullptr;
-        napi_throw(env, CertGenerateBusinessError(env, result, "get issuer name failed"));
+        NAPI_LOG_THROW(env, result, "get issuer name failed");
         return nullptr;
     }
     HcfX509DistinguishedName *x509Name = nullptr;
@@ -541,7 +549,7 @@ static napi_value NapiGetCertificateIssuer(napi_env env, napi_callback_info info
         return nullptr;
     }
     if (argc == ARGS_SIZE_ONE) {
-        napi_valuetype valueType;
+        napi_valuetype valueType = napi_undefined;
         napi_typeof(env, argv[PARAM0], &valueType);
         if ((valueType != napi_number)) {
             NAPI_LOG_THROW(env, CF_INVALID_PARAMS, "wrong argument type!");

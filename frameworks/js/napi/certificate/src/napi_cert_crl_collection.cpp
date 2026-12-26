@@ -148,6 +148,7 @@ static bool CreateCallbackAndPromise(
         }
     } else {
         if (napi_create_promise(env, &context->deferred, &context->promise) != napi_ok) {
+            NAPI_LOG_THROW(env, CF_ERR_NAPI, "create promise failed!");
             return false;
         }
     }
@@ -270,6 +271,26 @@ static bool GetCertMatchParams(napi_env env, napi_value arg, CfCertCRLColCtx *co
     return true;
 }
 
+static napi_value CreateSelectAsyncWork(napi_env env, CfCertCRLColCtx *context, const char *name,
+    napi_async_execute_callback execute, napi_async_complete_callback complete)
+{
+    napi_status ret = napi_create_async_work(env, nullptr, CertGetResourceName(env, name), execute, complete,
+        static_cast<void *>(context), &context->asyncWork);
+    if (ret != napi_ok) {
+        return HandleAsyncWorkFailure(env, context, FreeCryptoFwkCtx, "create async work failed!");
+    }
+
+    ret = napi_queue_async_work(env, context->asyncWork);
+    if (ret != napi_ok) {
+        return HandleAsyncWorkFailure(env, context, FreeCryptoFwkCtx, "queue async work failed!");
+    }
+    if (context->asyncType == ASYNC_TYPE_PROMISE) {
+        return context->promise;
+    }
+
+    return CertNapiGetNull(env);
+}
+
 napi_value NapiCertCRLCollection::SelectCerts(napi_env env, napi_callback_info info)
 {
     size_t argc = ARGS_SIZE_TWO;
@@ -278,8 +299,7 @@ napi_value NapiCertCRLCollection::SelectCerts(napi_env env, napi_callback_info i
     napi_get_cb_info(env, info, &argc, argv, &thisVar, nullptr);
 
     if (!CertCheckArgsCount(env, argc, ARGS_SIZE_TWO, false)) {
-        napi_throw(env, CertGenerateBusinessError(env, CF_INVALID_PARAMS, "CertCheckArgsCount failed."));
-        LOGE("CertCheckArgsCount is not 2!");
+        NAPI_LOG_THROW(env, CF_INVALID_PARAMS, "CertCheckArgsCount failed.");
         return nullptr;
     }
 
@@ -292,7 +312,6 @@ napi_value NapiCertCRLCollection::SelectCerts(napi_env env, napi_callback_info i
 
     if (!GetCertMatchParams(env, argv[PARAM0], context)) {
         CfFree(context);
-        context = nullptr;
         return nullptr;
     }
 
@@ -307,19 +326,10 @@ napi_value NapiCertCRLCollection::SelectCerts(napi_env env, napi_callback_info i
         return nullptr;
     }
     if (!CreateCallbackAndPromise(env, context, argc, ARGS_SIZE_TWO, argv[PARAM1])) {
-        NAPI_LOG_THROW(env, CF_INVALID_PARAMS, "CreateCallbackAndPromise failed");
         FreeCryptoFwkCtx(env, context);
         return nullptr;
     }
-    napi_create_async_work(env, nullptr, CertGetResourceName(env, "SelectCerts"), SelectCertsExecute,
-        SelectCertsComplete, static_cast<void *>(context), &context->asyncWork);
-
-    napi_queue_async_work(env, context->asyncWork);
-    if (context->asyncType == ASYNC_TYPE_PROMISE) {
-        return context->promise;
-    }
-
-    return CertNapiGetNull(env);
+    return CreateSelectAsyncWork(env, context, "SelectCerts", SelectCertsExecute, SelectCertsComplete);
 }
 
 static napi_value NapiSelectCRLs(napi_env env, napi_callback_info info)
@@ -424,21 +434,11 @@ napi_value NapiCertCRLCollection::SelectCRLs(napi_env env, napi_callback_info in
         return nullptr;
     }
     if (!CreateCallbackAndPromise(env, context, argc, ARGS_SIZE_TWO, argv[PARAM1])) {
-        napi_throw(env, CertGenerateBusinessError(env, CF_INVALID_PARAMS, "CreateCallbackAndPromise failed"));
-        LOGE("BuildX509CrlMatchParamss failed!");
         FreeCryptoFwkCtx(env, context);
         return nullptr;
     }
 
-    napi_create_async_work(env, nullptr, CertGetResourceName(env, "SelectCRLs"), SelectCRLExecute, SelectCRLComplete,
-        static_cast<void *>(context), &context->asyncWork);
-
-    napi_queue_async_work(env, context->asyncWork);
-    if (context->asyncType == ASYNC_TYPE_PROMISE) {
-        return context->promise;
-    }
-
-    return CertNapiGetNull(env);
+    return CreateSelectAsyncWork(env, context, "SelectCRLs", SelectCRLExecute, SelectCRLComplete);
 }
 
 static napi_value CertCRLColConstructor(napi_env env, napi_callback_info info)
@@ -491,9 +491,8 @@ static napi_value NapiCreateCertCRLCollection(napi_env env, napi_callback_info i
     }
     NapiCertCRLCollection *napiObject = new (std::nothrow) NapiCertCRLCollection(collection);
     if (napiObject == nullptr) {
-        LOGE("Failed to create napi certcrlcolletion class");
         guard.SetErrorCode(CF_ERR_MALLOC);
-        napi_throw(env, CertGenerateBusinessError(env, CF_ERR_MALLOC, "malloc napiObject failed."));
+        NAPI_LOG_THROW(env, CF_ERR_MALLOC, "malloc napiObject failed.");
         CfObjDestroy(collection);
         collection = nullptr;
         return nullptr;

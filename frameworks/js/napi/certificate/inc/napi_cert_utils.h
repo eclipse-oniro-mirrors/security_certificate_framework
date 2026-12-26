@@ -18,6 +18,7 @@
 
 #include <cstdint>
 #include <string>
+#include <type_traits>
 
 #include "cert_chain_validator.h"
 #include "cf_blob.h"
@@ -95,6 +96,66 @@ CfResult CertGetCmsParserSignedDataOptionsFromValue(napi_env env, napi_value obj
 CfResult CertGetCmsParserEnvelopedDataOptionsFromValue(napi_env env, napi_value obj,
     HcfCmsParserDecryptEnvelopedDataOptions **options);
 void FreeCmsParserDecryptEnvelopedDataOptions(HcfCmsParserDecryptEnvelopedDataOptions *options);
+
+template <typename FreeCtxFunc>
+napi_value HandleAsyncWorkFailure(napi_env env, AsyncType asyncType, napi_value promise,
+    napi_deferred deferred, FreeCtxFunc freeCtx, const char *errMsg)
+{
+    if (asyncType == ASYNC_TYPE_PROMISE) {
+        napi_value businessError = CertGenerateBusinessError(env, CF_ERR_NAPI, errMsg);
+        napi_status status = napi_reject_deferred(env, deferred, businessError);
+        if (status != napi_ok) {
+            LOGE("reject deferred failed! status: %{public}d", static_cast<int32_t>(status));
+        }
+        freeCtx();
+        return promise;
+    } else {
+        freeCtx();
+        // errMsg is a runtime variable, so NAPI_LOG_THROW cannot be used here.
+        LOGE("%{public}s", errMsg);
+        napi_throw(env, CertGenerateBusinessError(env, CF_ERR_NAPI, errMsg));
+        return nullptr;
+    }
+}
+
+/* Convenience overload that derives asyncType/promise/deferred from the context layout:
+ * - contexts nesting async state in an "async" sub-object (cert_chain, cert_extension);
+ * - contexts with asyncType/promise/deferred as direct members (certificate, crl, ...);
+ * - promise-only contexts without asyncType (cms, distinguished_name), always rejected via deferred.
+ * Contexts whose promise is not reachable from the context (cert_chain_validator) must call
+ * the explicit overload above. */
+template <typename T, typename = void>
+struct CertCtxHasAsyncSub : std::false_type {};
+template <typename T>
+struct CertCtxHasAsyncSub<T, std::void_t<decltype(std::declval<T&>().async->asyncType)>> : std::true_type {};
+
+template <typename T, typename = void>
+struct CertCtxHasAsyncType : std::false_type {};
+template <typename T>
+struct CertCtxHasAsyncType<T, std::void_t<decltype(std::declval<T&>().asyncType)>> : std::true_type {};
+
+template <typename T, typename FreeCtxFunc>
+napi_value HandleAsyncWorkFailure(napi_env env, T *ctx, FreeCtxFunc freeCtx, const char *errMsg)
+{
+    AsyncType asyncType = ASYNC_TYPE_CALLBACK;
+    napi_value promise = nullptr;
+    napi_deferred deferred = nullptr;
+    if constexpr (CertCtxHasAsyncSub<T>::value) {
+        asyncType = ctx->async->asyncType;
+        promise = ctx->async->promise;
+        deferred = ctx->async->deferred;
+    } else if constexpr (CertCtxHasAsyncType<T>::value) {
+        asyncType = ctx->asyncType;
+        promise = ctx->promise;
+        deferred = ctx->deferred;
+    } else {
+        asyncType = ASYNC_TYPE_PROMISE;
+        promise = ctx->promise;
+        deferred = ctx->deferred;
+    }
+    return HandleAsyncWorkFailure(env, asyncType, promise, deferred,
+        [&]() { freeCtx(env, ctx); }, errMsg);
+}
 }  // namespace CertFramework
 }  // namespace OHOS
 #endif

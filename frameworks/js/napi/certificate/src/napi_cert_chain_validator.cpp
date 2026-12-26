@@ -36,6 +36,7 @@ thread_local napi_ref NapiCertChainValidator::classRef_ = nullptr;
 struct CfCtx {
     AsyncType asyncType = ASYNC_TYPE_CALLBACK;
     napi_ref callback = nullptr;
+    napi_value promise = nullptr;
     napi_deferred deferred = nullptr;
     napi_async_work asyncWork = nullptr;
     napi_ref cfRef = nullptr;
@@ -48,6 +49,7 @@ struct CfCtx {
 };
 
 struct ValidateX509CertCtx {
+    napi_value promise = nullptr;
     napi_deferred deferred = nullptr;
     napi_async_work asyncWork = nullptr;
     napi_ref cfRef = nullptr;
@@ -337,6 +339,7 @@ static ValidateX509CertCtx *CreateValidateX509CertContext(napi_env env, napi_val
     if (ret != CF_SUCCESS) {
         const char *finalErrMsg = errMsg ? errMsg : "Build validator params failed!";
         LOGE("Build validator params failed: %{public}s", finalErrMsg);
+        /* dynamic message cannot use NAPI_LOG_THROW: log macro requires a string literal */
         napi_throw(env, CertGenerateBusinessError(env, ret, finalErrMsg));
         if (errMsg) {
             CfFree(errMsg);
@@ -345,7 +348,7 @@ static ValidateX509CertCtx *CreateValidateX509CertContext(napi_env env, napi_val
         return nullptr;
     }
     if (!CreateValidateX509CertRefs(env, thisVar, certArg, paramsArg, context)) {
-        napi_throw(env, CertGenerateBusinessError(env, CF_ERR_NAPI, "Failed to create reference"));
+        NAPI_LOG_THROW(env, CF_ERR_NAPI, "Failed to create reference");
         FreeValidateX509CertCtxComplete(env, context);
         return nullptr;
     }
@@ -368,27 +371,54 @@ napi_value NapiCertChainValidator::ValidateX509Cert(napi_env env, napi_callback_
     if (context == nullptr) {
         return nullptr;
     }
-    napi_value promise = nullptr;
-    napi_create_promise(env, &context->deferred, &promise);
+    if (napi_create_promise(env, &context->deferred, &context->promise) != napi_ok) {
+        guard.SetErrorCode(CF_ERR_NAPI);
+        NAPI_LOG_THROW(env, CF_ERR_NAPI, "create promise failed!");
+        FreeValidateX509CertCtxComplete(env, context);
+        return nullptr;
+    }
     napi_status status = napi_create_async_work(
         env, nullptr, CertGetResourceName(env, "ValidateX509Cert"),
         ValidateX509CertExecute, ValidateX509CertComplete,
         static_cast<void *>(context), &context->asyncWork);
     if (status != napi_ok) {
         guard.SetErrorCode(CF_ERR_NAPI);
-        NAPI_LOG_THROW(env, CF_ERR_NAPI, "create async work failed");
-        FreeValidateX509CertCtxComplete(env, context);
-        return nullptr;
+        return HandleAsyncWorkFailure(env, context, FreeValidateX509CertCtxComplete,
+            "create async work failed");
     }
     status = napi_queue_async_work(env, context->asyncWork);
     if (status != napi_ok) {
         guard.SetErrorCode(CF_ERR_NAPI);
-        NAPI_LOG_THROW(env, CF_ERR_NAPI, "queue async work failed");
-        FreeValidateX509CertCtxComplete(env, context);
-        return nullptr;
+        return HandleAsyncWorkFailure(env, context, FreeValidateX509CertCtxComplete,
+            "queue async work failed");
     }
     guard.DisableScopeGuard();
-    return promise;
+    return context->promise;
+}
+
+static napi_value ValidateAsyncWork(napi_env env, CfCtx *context, HistogramScopeGuard &guard)
+{
+    napi_status ret = napi_create_async_work(
+        env, nullptr, CertGetResourceName(env, "Validate"),
+        ValidateExecute,
+        ValidateComplete,
+        static_cast<void *>(context),
+        &context->asyncWork);
+    if (ret != napi_ok) {
+        guard.SetErrorCode(CF_ERR_NAPI);
+        return HandleAsyncWorkFailure(env, context, FreeCryptoFwkCtx, "create async work failed!");
+    }
+    ret = napi_queue_async_work(env, context->asyncWork);
+    if (ret != napi_ok) {
+        guard.SetErrorCode(CF_ERR_NAPI);
+        return HandleAsyncWorkFailure(env, context, FreeCryptoFwkCtx, "queue async work failed!");
+    }
+    guard.DisableScopeGuard();
+    if (context->asyncType == ASYNC_TYPE_PROMISE) {
+        return context->promise;
+    } else {
+        return CertNapiGetNull(env);
+    }
 }
 
 napi_value NapiCertChainValidator::Validate(napi_env env, napi_callback_info info)
@@ -421,7 +451,6 @@ napi_value NapiCertChainValidator::Validate(napi_env env, napi_callback_info inf
         return nullptr;
     }
 
-    napi_value promise = nullptr;
     if (context->asyncType == ASYNC_TYPE_CALLBACK) {
         if (!CertGetCallbackFromJSParams(env, argv[PARAM1], &context->callback)) {
             LOGE("get callback failed!");
@@ -429,23 +458,15 @@ napi_value NapiCertChainValidator::Validate(napi_env env, napi_callback_info inf
             return nullptr;
         }
     } else {
-        napi_create_promise(env, &context->deferred, &promise);
+        if (napi_create_promise(env, &context->deferred, &context->promise) != napi_ok) {
+            guard.SetErrorCode(CF_ERR_NAPI);
+            NAPI_LOG_THROW(env, CF_ERR_NAPI, "create promise failed!");
+            FreeCryptoFwkCtx(env, context);
+            return nullptr;
+        }
     }
 
-    guard.DisableScopeGuard();
-    napi_create_async_work(
-        env, nullptr, CertGetResourceName(env, "Validate"),
-        ValidateExecute,
-        ValidateComplete,
-        static_cast<void *>(context),
-        &context->asyncWork);
-
-    napi_queue_async_work(env, context->asyncWork);
-    if (context->asyncType == ASYNC_TYPE_PROMISE) {
-        return promise;
-    } else {
-        return CertNapiGetNull(env);
-    }
+    return ValidateAsyncWork(env, context, guard);
 }
 
 static napi_value NapiValidate(napi_env env, napi_callback_info info)

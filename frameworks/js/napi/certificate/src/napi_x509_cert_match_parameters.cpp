@@ -234,7 +234,7 @@ static bool GetMatchAllSubjectAltNames(napi_env env, napi_value arg, bool &out)
         return true;
     }
 
-    napi_valuetype valueType;
+    napi_valuetype valueType = napi_undefined;
     napi_typeof(env, obj, &valueType);
     if (valueType != napi_boolean) {
         LOGE("Get %{public}s obj is not bool!", CERT_MATCH_TAG_MATCH_ALL_SUBJECT.c_str());
@@ -351,7 +351,7 @@ static bool GetSubjectKeyIdentifier(napi_env env, napi_value arg, CfBlob *&out)
 
 bool BuildX509CertMatchParamsV1(napi_env env, napi_value arg, HcfX509CertMatchParams *&matchParams)
 {
-    napi_valuetype type;
+    napi_valuetype type = napi_undefined;
     napi_typeof(env, arg, &type);
     if (type != napi_object) {
         LOGE("Wrong argument type. expect object type. [Type]: %{public}d", type);
@@ -391,7 +391,7 @@ bool BuildX509CertMatchParamsV1(napi_env env, napi_value arg, HcfX509CertMatchPa
 
 bool BuildX509CertMatchParamsV2(napi_env env, napi_value arg, HcfX509CertMatchParams *&matchParams)
 {
-    napi_valuetype type;
+    napi_valuetype type = napi_undefined;
     napi_typeof(env, arg, &type);
     if (type != napi_object) {
         LOGE("Wrong argument type. expect object type. [Type]: %{public}d", type);
@@ -429,7 +429,7 @@ bool BuildX509CertMatchParamsV2(napi_env env, napi_value arg, HcfX509CertMatchPa
 
 bool BuildX509CertMatchParams(napi_env env, napi_value arg, HcfX509CertMatchParams *&matchParams)
 {
-    napi_valuetype type;
+    napi_valuetype type = napi_undefined;
     napi_typeof(env, arg, &type);
     if (type != napi_object) {
         LOGE("wrong argument type. expect object type. [Type]: %{public}d", type);

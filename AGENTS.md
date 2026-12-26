@@ -259,7 +259,7 @@ bash build.sh test cf_version1_test
 
 任务被认为完成，当且仅当：
 
-1. **代码改动已提交** - 使用 `git commit -s`，多代理协作时添加 `Co-Authored-By: Agent`
+1. **代码改动已提交** - 使用 `git commit -s`，不修改 commit message 中已有的 AI 统计（如 `AI[100%] ...`）与 `Co-authored-by` 行
 2. **本地构建通过** - 执行上述构建命令
    - 构建方式1-基于OpenHarmony项目构建 和 构建方式2-独立构建 二选一，保证mr门禁无编译问题
    - 构建方式3-通用编译器构建 若修改inner c层以下代码，则必选，会验证inner c接口和public c接口，保证其功能，并通过ASAN检查
@@ -290,6 +290,15 @@ bash build.sh test cf_version1_test
 - 如果某个能力不支持某个函数，必须提供空实现并返回 `CF_ERR_INVALID_CALL`，防止上层调用时因函数指针为 NULL 导致 crash。
 - v1.0 和 v2.0 接口共存时，新增能力需明确适用版本，不要混用两套接口。
 
+### 编码规范
+
+> 规范 = 可度量的硬性规则，新增或重构代码必须满足（存量代码不要求回改，重构触及时一并治理）。
+
+- 函数参数不超过 5 个；超出时优先用结构体聚合参数（如既有的 `*Ctx` 上下文模式）。接口契约固定签名的函数（如 NAPI 回调、SPI 函数指针表）不受此限。
+- 单个函数的 NBNC 行数（非空、非注释的代码行数）不超过 50。
+- 每行不超过 120 个字符；长字符串、宏定义、导出符号表等无法有意义拆分的行可例外，不要为凑行宽牺牲可读性。
+- 不要使用魔鬼数字：通用含义的数字（参数下标、参数个数、长度上限等）定义为宏或 `constexpr`，定义在对应模块的头文件中，不要跨层引用。仅限特定上下文、无法用命名取代的数字（如位偏移），必须附带注释说明含义。
+
 ### 编码约定
 
 - 本仓库以 C 语言为主（框架、适配层），C++ 用于 NAPI/ANI/CJ 绑定和测试。C 文件改动优先复用项目既有宏和约定。
@@ -298,6 +307,7 @@ bash build.sh test cf_version1_test
 - 日志使用 `LOGD`/`LOGI`/`LOGW`/`LOGE`（`frameworks/common/v1.0/inc/cf_log.h`），不要使用 `printf` 等日志打印方式。
 - 字符串操作依赖 `bounds_checking_function` 做边界检查。
 - C++ 改动（NAPI/ANI/CJ）优先复用 `napi_cert_utils.h` 等既有封装，对象包装遵循已有的 wrap/unwrap 模式。
+- NAPI 层不应显式调用 `napi_throw`，应使用 `NAPI_LOG_THROW` 替代（统一日志与错误码封装）。例外：动态错误消息（变量字符串）无法走宏——日志宏要求字面量做编译期拼接，此时显式调用 `napi_throw(env, CertGenerateBusinessError(...))` 并加注释说明（参考 `napi_cert_chain_validator.cpp` 中 `finalErrMsg` 一处）。
 - napi 层一旦 C++ 对象通过 `napi_wrap` 成功绑定到 napi 对象，就不能主动释放该 C++ 对象。`napi_wrap` 绑定时已指定释放回调（finalizer），对象生命周期由 napi 托管，GC 时由回调负责 `delete`；主动释放会导致 double-free。仅在 `napi_wrap` 失败时才需手动 `delete`。
 - napi 层异步接口中，若未对参数数据进行拷贝（零拷贝取数据），必须通过 `napi_create_reference` 增加该 napi 参数的引用计数，否则异步任务执行期间 JS 侧参数对象可能被 GC 释放，导致 native 层访问到已释放的内存（use-after-free）。引用在异步上下文清理时通过 `napi_delete_reference` 释放。
 - napi 层异步接口中，当前操作对象（`thisVar`）同样必须通过 `napi_create_reference` 增加引用计数，否则异步任务执行期间 JS 侧 `this` 对象可能被 GC 释放，导致 native 层通过 unwrap 获取的 C++ 对象指针悬空。引用在异步上下文清理时通过 `napi_delete_reference` 释放。

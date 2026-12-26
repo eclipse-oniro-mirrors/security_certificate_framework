@@ -181,7 +181,7 @@ static bool GetDataOfEncodingBlob(napi_env env, napi_value data, CfEncodingBlob 
 
 static char *CertGetStringFromValue(napi_env env, napi_value arg)
 {
-    napi_valuetype valueType;
+    napi_valuetype valueType = napi_undefined;
     napi_typeof(env, arg, &valueType);
     if (valueType != napi_string) {
         NAPI_LOG_THROW(env, CF_INVALID_PARAMS, "param type is not string");
@@ -403,7 +403,7 @@ static bool GetMdName(napi_env env, napi_value arg, char **mdName)
         LOGE("get property %{public}s failed!", CMS_GENERATOR_MDNAME.c_str());
         return false;
     }
-    napi_valuetype valueType;
+    napi_valuetype valueType = napi_undefined;
     napi_typeof(env, obj, &valueType);
     if (valueType == napi_undefined) {
         LOGE("%{public}s valueType is null or undefined.", CMS_GENERATOR_MDNAME.c_str());
@@ -432,7 +432,7 @@ static bool GetRsaSigPadding(napi_env env, napi_value arg, CfCmsRsaSignaturePadd
         LOGE("get property %{public}s failed!", CMS_GENERATOR_RSA_SIG_PADDING.c_str());
         return false;
     }
-    napi_valuetype valueType;
+    napi_valuetype valueType = napi_undefined;
     napi_typeof(env, obj, &valueType);
     if (valueType == napi_undefined) {
         LOGI("%{public}s valueType undefined.", CMS_GENERATOR_RSA_SIG_PADDING.c_str());
@@ -462,7 +462,7 @@ static bool GetAddCert(napi_env env, napi_value arg, bool *addCert)
         LOGE("get property %{public}s failed!", CMS_GENERATOR_ADD_CERT.c_str());
         return false;
     }
-    napi_valuetype valueType;
+    napi_valuetype valueType = napi_undefined;
     napi_typeof(env, obj, &valueType);
     if (valueType == napi_undefined) {
         LOGE("%{public}s valueType is null or undefined.", CMS_GENERATOR_ADD_CERT.c_str());
@@ -487,7 +487,7 @@ static bool GetAddSmimeCapAttr(napi_env env, napi_value arg, bool *addSmimeCapAt
         LOGE("get property %{public}s failed!", CMS_GENERATOR_ADD_SMIME_CAP_ATTR.c_str());
         return false;
     }
-    napi_valuetype valueType;
+    napi_valuetype valueType = napi_undefined;
     napi_typeof(env, obj, &valueType);
     if (valueType == napi_undefined) {
         LOGE("%{public}s valueType is null or undefined.", CMS_GENERATOR_ADD_SMIME_CAP_ATTR.c_str());
@@ -512,7 +512,7 @@ static bool GetAddAttr(napi_env env, napi_value arg, bool *addAttr)
         LOGE("get property %{public}s failed!", CMS_GENERATOR_ADD_ATTR.c_str());
         return false;
     }
-    napi_valuetype valueType;
+    napi_valuetype valueType = napi_undefined;
     napi_typeof(env, obj, &valueType);
     if (valueType == napi_undefined) {
         LOGE("%{public}s valueType is null or undefined.", CMS_GENERATOR_ADD_ATTR.c_str());
@@ -524,7 +524,7 @@ static bool GetAddAttr(napi_env env, napi_value arg, bool *addAttr)
 
 static bool BuildCmsSignerOptions(napi_env env, napi_value obj, HcfCmsSignerOptions *options)
 {
-    napi_valuetype type;
+    napi_valuetype type = napi_undefined;
     napi_typeof(env, obj, &type);
     if (type != napi_object) {
         LOGE("wrong argument type. expect object type. [Type]: %{public}d", type);
@@ -579,7 +579,7 @@ static bool GetFormat(napi_env env, napi_value arg, HcfCmsFormat *format)
         LOGE("get property %{public}s failed!", CMS_GENERATOR_OUT_FORMAT.c_str());
         return false;
     }
-    napi_valuetype valueType;
+    napi_valuetype valueType = napi_undefined;
     napi_typeof(env, obj, &valueType);
     if (valueType == napi_undefined) {
         LOGE("%{public}s valueType is null or undefined.", CMS_GENERATOR_OUT_FORMAT.c_str());
@@ -603,7 +603,7 @@ static bool GetIsDetachedContent(napi_env env, napi_value arg, bool *isDetachedC
         LOGE("get property %{public}s failed!", CMS_GENERATOR_IS_DETACHED_CONTENT.c_str());
         return false;
     }
-    napi_valuetype valueType;
+    napi_valuetype valueType = napi_undefined;
     napi_typeof(env, obj, &valueType);
     if (valueType == napi_undefined) {
         LOGE("%{public}s valueType is null or undefined.", CMS_GENERATOR_IS_DETACHED_CONTENT.c_str());
@@ -627,7 +627,7 @@ static bool GetContentDataFormat(napi_env env, napi_value arg, HcfCmsContentData
         LOGE("get property %{public}s failed!", CMS_GENERATOR_CONTENT_DATA_FORMAT.c_str());
         return false;
     }
-    napi_valuetype valueType;
+    napi_valuetype valueType = napi_undefined;
     napi_typeof(env, obj, &valueType);
     if (valueType == napi_undefined) {
         LOGE("%{public}s valueType is null or undefined.", CMS_GENERATOR_CONTENT_DATA_FORMAT.c_str());
@@ -639,7 +639,7 @@ static bool GetContentDataFormat(napi_env env, napi_value arg, HcfCmsContentData
 
 bool GetCmsGeneratorOptionsFromValue(napi_env env, napi_value obj, HcfCmsGeneratorOptions **options)
 {
-    napi_valuetype type;
+    napi_valuetype type = napi_undefined;
     napi_typeof(env, obj, &type);
     if (type != napi_object) {
         LOGE("wrong argument type. expect object type. [Type]: %{public}d", type);
@@ -885,7 +885,7 @@ CfBlob *CertGetBlobFromUint8ArrJSParams(napi_env env, napi_value arg)
 
 CfBlob *CertGetBlobFromStringJSParams(napi_env env, napi_value arg)
 {
-    napi_valuetype valueType;
+    napi_valuetype valueType = napi_undefined;
     napi_typeof(env, arg, &valueType);
     if (valueType != napi_string) {
         NAPI_LOG_THROW(env, CF_INVALID_PARAMS, "param type is not string");
@@ -944,7 +944,7 @@ napi_value GetProp(napi_env env, napi_value arg, const char *name)
         LOGI("get property %{public}s failed!", name);
         return nullptr;
     }
-    napi_valuetype valueType;
+    napi_valuetype valueType = napi_undefined;
     napi_typeof(env, obj, &valueType);
     if (valueType == napi_undefined) {
         LOGI("%{public}s valueType is null or undefined.", name);
@@ -1059,7 +1059,7 @@ CfBlob *CertGetBlobFromArrBoolJSParams(napi_env env, napi_value arg)
     }
 
     if (status != napi_ok) {
-        napi_throw(env, CertGenerateBusinessError(env, CF_INVALID_PARAMS, "invalid params!"));
+        NAPI_LOG_THROW(env, CF_INVALID_PARAMS, "invalid params!");
         CfFree(newBlob->data);
         newBlob->data = nullptr;
         CfFree(newBlob);
@@ -1198,7 +1198,7 @@ CfArray *CertGetArrFromArrUarrJSParams(napi_env env, napi_value arg)
 
 bool CertGetBlobFromBigIntJSParams(napi_env env, napi_value arg, CfBlob &outBlob)
 {
-    napi_valuetype valueType;
+    napi_valuetype valueType = napi_undefined;
     napi_typeof(env, arg, &valueType);
     if (valueType != napi_bigint) {
         NAPI_LOG_THROW(env, CF_INVALID_PARAMS, "param type error");
@@ -1206,7 +1206,7 @@ bool CertGetBlobFromBigIntJSParams(napi_env env, napi_value arg, CfBlob &outBlob
     }
 
     int signBit;
-    size_t wordCount;
+    size_t wordCount = 0;
 
     napi_get_value_bigint_words(env, arg, nullptr, &wordCount, nullptr);
     if ((wordCount == 0) || (wordCount > (MAX_SN_BYTE_CNT / sizeof(uint64_t)))) {
@@ -1238,7 +1238,7 @@ bool CertGetBlobFromBigIntJSParams(napi_env env, napi_value arg, CfBlob &outBlob
 
 bool CertGetSerialNumberFromBigIntJSParams(napi_env env, napi_value arg, CfBlob &outBlob)
 {
-    napi_valuetype valueType;
+    napi_valuetype valueType = napi_undefined;
     napi_typeof(env, arg, &valueType);
     if (valueType != napi_bigint) {
         NAPI_LOG_THROW(env, CF_INVALID_PARAMS, "param type error");
@@ -1280,7 +1280,7 @@ bool CertGetSerialNumberFromBigIntJSParams(napi_env env, napi_value arg, CfBlob 
 
 bool CertGetStringFromJSParams(napi_env env, napi_value arg, string &returnStr)
 {
-    napi_valuetype valueType;
+    napi_valuetype valueType = napi_undefined;
     napi_typeof(env, arg, &valueType);
     if (valueType != napi_string) {
         NAPI_LOG_THROW(env, CF_INVALID_PARAMS, "param type is not string");
@@ -1303,7 +1303,7 @@ bool CertGetStringFromJSParams(napi_env env, napi_value arg, string &returnStr)
 
 bool CertGetInt32FromJSParams(napi_env env, napi_value arg, int32_t &returnInt)
 {
-    napi_valuetype valueType;
+    napi_valuetype valueType = napi_undefined;
     napi_typeof(env, arg, &valueType);
     if (valueType != napi_number) {
         NAPI_LOG_THROW(env, CF_INVALID_PARAMS, "param type is not number");
@@ -1347,7 +1347,10 @@ bool CertGetCallbackFromJSParams(napi_env env, napi_value arg, napi_ref *returnC
         return false;
     }
 
-    napi_create_reference(env, arg, 1, returnCb);
+    if (napi_create_reference(env, arg, 1, returnCb) != napi_ok) {
+        NAPI_LOG_THROW(env, CF_ERR_NAPI, "create callback reference failed!");
+        return false;
+    }
     return true;
 }
 
@@ -1425,7 +1428,7 @@ bool GetBoolFromNapiValue(napi_env env, napi_value arg, bool &out, const char *n
         return true;
     }
 
-    napi_valuetype valueType;
+    napi_valuetype valueType = napi_undefined;
     napi_typeof(env, obj, &valueType);
     if (valueType != napi_boolean) {
         LOGE("Get %{public}s obj is not bool!", name);
@@ -1459,7 +1462,7 @@ CfResult GetBoolFromNameValue(napi_env env, napi_value arg, bool *out, const cha
         LOGE("get property %{public}s failed!", name);
         return CF_ERR_NAPI;
     }
-    napi_valuetype valueType;
+    napi_valuetype valueType = napi_undefined;
     napi_typeof(env, obj, &valueType);
     if (valueType == napi_undefined) {
         LOGI("%{public}s valueType is undefined.", name);

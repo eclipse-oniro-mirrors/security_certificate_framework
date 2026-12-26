@@ -147,7 +147,7 @@ napi_value BuildX509TrustAnchorJS(napi_env env, HcfX509TrustAnchor *trustAnchor)
 
 bool BuildX509TrustAnchorObj(napi_env env, napi_value arg, HcfX509TrustAnchor *&trustAnchor)
 {
-    napi_valuetype type;
+    napi_valuetype type = napi_undefined;
     napi_typeof(env, arg, &type);
     if (type != napi_object) {
         LOGE("wrong argument type. expect string type. [Type]: %{public}d", type);
