@@ -28,7 +28,7 @@ namespace OHOS {
 namespace CertFramework {
 
 napi_value ConvertCertArrToNapiValue(napi_env env, HcfX509CertificateArray *certs);
-napi_value ConvertCertToNapiValue(napi_env env, HcfX509Certificate *certs);
+napi_value ConvertCertToNapiValue(napi_env env, HcfX509Certificate **certRef);
 CfResult ConvertCertToNapiValueEx(napi_env env, HcfX509Certificate **certRef,
     CfObject **certObjRef, napi_value *outValue);
 CfResult ConvertOwnedCertToNapiValue(napi_env env, HcfX509Certificate **certRef, napi_value *outValue);

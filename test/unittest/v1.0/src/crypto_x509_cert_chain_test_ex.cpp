@@ -1742,4 +1742,40 @@ HWTEST_F(CryptoX509CertChainTestEx, HcfCreatePkcs12Test022, TestSize.Level0)
     CfFree(p12Collection);
     p12Collection = nullptr;
 }
+
+HWTEST_F(CryptoX509CertChainTestEx, HcfCreatePkcs12Test023, TestSize.Level0)
+{
+    HcfX509P12Collection *p12Collection =
+        static_cast<HcfX509P12Collection *>(CfMalloc(sizeof(HcfX509P12Collection), 0));
+    ASSERT_NE(p12Collection, nullptr);
+
+    CfBlob pwd = { 0 };
+    pwd.size = static_cast<uint32_t>(strlen(g_testPkcs12Pwd));
+    pwd.data = static_cast<uint8_t *>(CfMalloc(pwd.size, 0));
+    ASSERT_NE(pwd.data, nullptr);
+    (void)memcpy_s(pwd.data, pwd.size, g_testPkcs12Pwd, pwd.size);
+
+    HcfPkcs12CreatingConfig conf = { 0 };
+    conf.pwd = &pwd;
+    conf.keyEncParams.saltLen = 16;
+    conf.keyEncParams.iteration = 1000;
+    conf.keyEncParams.alg = AES_128_CBC;
+    conf.encryptCert = true;
+    conf.certEncParams.saltLen = 16;
+    conf.certEncParams.iteration = 1000;
+    conf.certEncParams.alg = AES_128_CBC;
+    conf.macSaltLen = 16;
+    conf.macIteration = 1000;
+    conf.macAlg = CF_MAC_SHA256;
+
+    CfBlob blob = { 0, nullptr };
+    CfResult ret = HcfCreatePkcs12(p12Collection, &conf, &blob);
+    EXPECT_EQ(ret, CF_ERR_PARAMETER_CHECK);
+    EXPECT_EQ(blob.data, nullptr);
+
+    CfFree(pwd.data);
+    pwd.data = nullptr;
+    CfFree(p12Collection);
+    p12Collection = nullptr;
+}
 } // namespace

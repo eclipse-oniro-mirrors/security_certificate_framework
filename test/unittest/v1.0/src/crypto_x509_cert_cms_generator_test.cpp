@@ -1065,11 +1065,15 @@ HWTEST_F(CryptoX509CertCmsGeneratorTest, AddSigner006, TestSize.Level0)
     privateKey->privateKey = const_cast<CfEncodingBlob*>(&g_inKeyNoPasswordPemStream);
 
     options = (HcfCmsSignerOptions *)CfMalloc(sizeof(HcfCmsSignerOptions), 0);
-    options->mdName = const_cast<char*>(g_digestSHA);
+    options->mdName = nullptr;
     options->addCert = true;
     options->addAttr = true;
     options->addSmimeCapAttr = true;
 
+    res = cmsGenerator->addSigner(cmsGenerator,  &(x509Cert->base), privateKey, options);
+    EXPECT_EQ(res, CF_INVALID_PARAMS);
+
+    options->mdName = const_cast<char*>(g_digestSHA);
     res = cmsGenerator->addSigner(cmsGenerator,  &(x509Cert->base), privateKey, options);
     EXPECT_EQ(res, CF_INVALID_PARAMS);
 

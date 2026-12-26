@@ -821,6 +821,9 @@ static bool GetP12ConfFromValue(napi_env env, napi_value arg, HcfParsePKCS12Conf
     return true;
 }
 
+/*
+ * Common cleanup for collection-owned private key data.
+ */
 static void FreeP12CollectionCommon(HcfX509P12Collection *collection)
 {
     if (collection == nullptr) {
@@ -836,13 +839,20 @@ static void FreeP12CollectionCommon(HcfX509P12Collection *collection)
     }
 }
 
+/*
+ * Frees a collection whose cert and otherCerts are owned by the collection,
+ * such as the result of HcfParsePKCS12, and destroys those certificate objects.
+ */
 static void FreeP12Collection(HcfX509P12Collection *collection)
 {
+    if (collection == nullptr) {
+        return;
+    }
     FreeP12CollectionCommon(collection);
     if (collection->otherCerts != nullptr && collection->otherCertsCount != 0) {
         for (uint32_t i = 0; i < collection->otherCertsCount; i++) {
             if (collection->otherCerts[i] != nullptr) {
-                CfFree(collection->otherCerts[i]);
+                CfObjDestroy(collection->otherCerts[i]);
                 collection->otherCerts[i] = nullptr;
             }
         }
@@ -851,14 +861,21 @@ static void FreeP12Collection(HcfX509P12Collection *collection)
     }
 
     if (collection->cert != nullptr) {
-        CfFree(collection->cert);
+        CfObjDestroy(collection->cert);
         collection->cert = nullptr;
     }
     CfFree(collection);
 }
 
+/*
+ * Frees a create-path collection. The cert and otherCerts elements are
+ * borrowed from JS wrapper objects, so only collection-owned data is freed.
+ */
 static void FreeCreateP12Collection(HcfX509P12Collection *collection)
 {
+    if (collection == nullptr) {
+        return;
+    }
     FreeP12CollectionCommon(collection);
     if (collection->otherCerts != nullptr) {
         CfFree(collection->otherCerts);
@@ -914,16 +931,14 @@ static napi_value ConvertPkeyToInstance(napi_env env, HcfX509P12Collection *p12C
 
 static napi_value BuildCreateInstanceByP12Collection(napi_env env, HcfX509P12Collection *p12Collection)
 {
-    napi_value instance;
-    napi_create_array(env, &instance);
-
-    if (instance == nullptr) {
+    napi_value instance = nullptr;
+    if (napi_create_array(env, &instance) != napi_ok) {
         LOGE("Create return instance failed!");
         return nullptr;
     }
 
     if (p12Collection->cert != nullptr) {
-        napi_value certInstance = ConvertCertToNapiValue(env, p12Collection->cert);
+        napi_value certInstance = ConvertCertToNapiValue(env, &p12Collection->cert);
         if (certInstance == nullptr) {
             LOGE("certInstance is nullptr");
             return nullptr;
@@ -1000,8 +1015,7 @@ static napi_value ParsePKCS12WithKeyStore(napi_env env, size_t argc, napi_value 
     CfBlobClearAndFree(&keyStore);
     FreeHcfParsePKCS12Conf(conf);
     conf = nullptr;
-    CfBlobClearAndFree(&p12Collection->prikey);
-    CfFree(p12Collection);
+    FreeP12Collection(p12Collection);
     p12Collection = nullptr;
     return instance;
 }
@@ -1031,19 +1045,13 @@ static void FreeParsePkcs12CtxCommon(napi_env env, ParsePkcs12Ctx *ctx)
 
 static void FreeParsePkcs12Ctx(napi_env env, ParsePkcs12Ctx *ctx)
 {
+    if (ctx == nullptr) {
+        return;
+    }
     FreeParsePkcs12CtxCommon(env, ctx);
     if (ctx->p12Collection != nullptr) {
         FreeP12Collection(ctx->p12Collection);
         ctx->p12Collection = nullptr;
-    }
-    CfFree(ctx);
-}
-
-static void FreePkcs12Ctx(napi_env env, ParsePkcs12Ctx *ctx)
-{
-    FreeParsePkcs12CtxCommon(env, ctx);
-    if (ctx->p12Collection != nullptr) {
-        FreeCreateP12Collection(ctx->p12Collection);
     }
     CfFree(ctx);
 }
@@ -1092,7 +1100,7 @@ static void ParsePkcs12Complete(napi_env env, napi_status status, void *data)
         return;
     }
     ReturnParsePkcs12Promise(env, ctx, instance);
-    FreePkcs12Ctx(env, ctx);
+    FreeParsePkcs12Ctx(env, ctx);
 }
 
 static napi_value ParsePkcs12AsyncWork(napi_env env, napi_value thisVar, ParsePkcs12Ctx *context)
@@ -1905,7 +1913,7 @@ napi_value NapiGetCertList(napi_env env, napi_callback_info info)
         NAPI_LOG_THROW(env, res, "convert arr to instance failed!");
         return nullptr;
     }
-    CF_FREE_PTR(certs.data);
+    FreeCertArrayData(&certs);
     return instance;
 }
 

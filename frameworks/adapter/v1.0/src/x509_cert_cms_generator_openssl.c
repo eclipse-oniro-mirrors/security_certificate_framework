@@ -128,6 +128,19 @@ static CfResult GetHashDigest(const char *mdName, const EVP_MD **md)
     return CF_SUCCESS;
 }
 
+static CfResult ValidateRsaPssParams(int keyType, const HcfCmsSignerOptions *options)
+{
+    if (keyType == EVP_PKEY_RSA && options->padding == PKCS1_PSS_PADDING) {
+        if (strcmp(options->mdName, "SHA256") != 0 &&
+            strcmp(options->mdName, "SHA384") != 0 &&
+            strcmp(options->mdName, "SHA512") != 0) {
+            LOGE("RSA PSS only supports SHA256, SHA384, SHA512.");
+            return CF_ERR_PARAMETER_CHECK;
+        }
+    }
+    return CF_SUCCESS;
+}
+
 static void GetSignerFlags(const HcfCmsSignerOptions *options, unsigned int *tflags, int keyType)
 {
     if (!(options->addCert)) {
@@ -249,19 +262,6 @@ static CfResult CheckSignerParam(HcfCmsGeneratorSpi *self, const HcfCertificate 
     return CF_SUCCESS;
 }
 
-static CfResult ValidateRsaPssParams(int keyType, const HcfCmsSignerOptions *options)
-{
-    if (keyType == EVP_PKEY_RSA && options->padding == PKCS1_PSS_PADDING) {
-        if (strcmp(options->mdName, "SHA256") != 0 &&
-            strcmp(options->mdName, "SHA384") != 0 &&
-            strcmp(options->mdName, "SHA512") != 0) {
-            LOGE("RSA PSS only supports SHA256, SHA384, SHA512.");
-            return CF_ERR_PARAMETER_CHECK;
-        }
-    }
-    return CF_SUCCESS;
-}
-
 static CfResult ConfigureRsaPadding(CMS_SignerInfo *signer, const HcfCmsSignerOptions *options)
 {
     if (options->padding != PKCS1_PADDING && options->padding != PKCS1_PSS_PADDING) {
@@ -307,18 +307,23 @@ static CfResult PrepareSignerData(const PrivateKeyInfo *privateKey, const HcfCms
         return CF_NOT_SUPPORT;
     }
 
+    if (options->mdName == NULL) {
+        LOGE("Invalid params, mdName is null!");
+        EVP_PKEY_free(*pkey);
+        return CF_INVALID_PARAMS;
+    }
     // Validate RSA PSS parameters
     ret = ValidateRsaPssParams(keyType, options);
     if (ret != CF_SUCCESS) {
         EVP_PKEY_free(*pkey);
-        LOGE ("ValidateRsaPssParams failed.");
+        LOGE("ValidateRsaPssParams failed.");
         return ret;
     }
     // Get digest
     ret = GetHashDigest(options->mdName, md);
     if (ret != CF_SUCCESS) {
         EVP_PKEY_free(*pkey);
-        LOGE ("GetHashDigest failed.");
+        LOGE("GetHashDigest failed.");
         return ret;
     }
 

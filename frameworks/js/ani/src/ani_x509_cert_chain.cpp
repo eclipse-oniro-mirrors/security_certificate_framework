@@ -57,8 +57,9 @@ CfResult SetParsePKCS12Conf(Pkcs12ParsingConfig const& config, HcfParsePKCS12Con
         FreePkcs12Data(tmpConf, tmpPwd);
         return CF_ERR_MALLOC;
     }
-    (void)memcpy_s(tmpPwd->data, config.password.size(), config.password.data(), config.password.size());
-    tmpPwd->size = config.password.size();
+    tmpPwd->size = config.password.size() + 1;
+    (void)memcpy_s(tmpPwd->data, tmpPwd->size, config.password.data(), config.password.size());
+    tmpPwd->data[config.password.size()] = '\0';
     tmpConf->pwd = tmpPwd;
     if (config.privateKeyFormat.has_value()) {
         tmpConf->isPem = config.privateKeyFormat.value() == 0 ? true : false;

@@ -28,11 +28,17 @@
 namespace OHOS {
 namespace CertFramework {
 
+/*
+ * Converts certificates into a JS array and transfers ownership of each successfully
+ * converted certificate to its JS wrapper (setting the source entry to nullptr).
+ * If an element fails to convert, its source entry remains non-null and stays owned by
+ * the caller. Callers must release any remaining non-null entries after this function
+ * returns, whether or not the returned array is nullptr (for example via FreeCertArrayData).
+ */
 napi_value ConvertCertArrToNapiValue(napi_env env, HcfX509CertificateArray *certs)
 {
-    napi_value instance;
-    napi_create_array(env, &instance);
-    if (instance == nullptr) {
+    napi_value instance = nullptr;
+    if (napi_create_array(env, &instance) != napi_ok) {
         LOGE("create return array failed!");
         return nullptr;
     }
@@ -42,21 +48,28 @@ napi_value ConvertCertArrToNapiValue(napi_env env, HcfX509CertificateArray *cert
     }
     int j = 0;
     for (uint32_t i = 0; i < certs->count; ++i) {
-        napi_value element = ConvertCertToNapiValue(env, certs->data[i]);
+        napi_value element = ConvertCertToNapiValue(env, &certs->data[i]);
         if (element != nullptr) {
             napi_set_element(env, instance, j++, element);
-            certs->data[i] = nullptr;
         }
     }
     return instance;
 }
 
-napi_value ConvertCertToNapiValue(napi_env env, HcfX509Certificate *cert)
+/*
+ * Transfers ownership of *certRef to a JS certificate object on success.
+ * On success or on napi_wrap failure, *certRef is set to nullptr (on napi_wrap failure the
+ * certificate has already been released). On other failure paths (e.g., GetCertObject or
+ * allocation failure), *certRef is left non-null and the caller retains ownership and must
+ * release it.
+ */
+napi_value ConvertCertToNapiValue(napi_env env, HcfX509Certificate **certRef)
 {
-    if (cert == nullptr) {
+    if (certRef == nullptr || *certRef == nullptr) {
         LOGE("ConvertCertToNapiValue:cert is nullptr.");
         return nullptr;
     }
+    HcfX509Certificate *cert = *certRef;
     CfObject *certObj = nullptr;
     CfResult res = GetCertObject(cert, &certObj);
     if (res != CF_SUCCESS) {
@@ -82,8 +95,10 @@ napi_value ConvertCertToNapiValue(napi_env env, HcfX509Certificate *cert)
     if (status != napi_ok) {
         LOGE("failed to wrap NapiX509Certificate obj!");
         delete x509Cert;
+        *certRef = nullptr;
         return nullptr;
     }
+    *certRef = nullptr;
     return instance;
 }
 

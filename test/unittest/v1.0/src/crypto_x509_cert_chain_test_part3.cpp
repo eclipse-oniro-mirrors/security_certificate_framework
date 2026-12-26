@@ -785,6 +785,63 @@ HWTEST_F(CryptoX509CertChainTestPart3, ValidateIgnoreNetworkErrorTest012, TestSi
     CfObjDestroy(certChainPem);
 }
 
+HWTEST_F(CryptoX509CertChainTestPart3, ValidateCrlDownloadUriNotStringTest001, TestSize.Level0)
+{
+    HcfX509CertChainSpi *certChainPem = nullptr;
+    CfResult ret = HcfX509CertChainByEncSpiCreate(&g_inCaChain, &certChainPem);
+    ASSERT_EQ(ret, CF_SUCCESS);
+    ASSERT_NE(certChainPem, nullptr);
+    CfEncodingBlob inStream = { 0 };
+    inStream.data = reinterpret_cast<uint8_t *>(const_cast<char *>(g_testRootCertValid));
+    inStream.encodingFormat = CF_FORMAT_PEM;
+    inStream.len = strlen(g_testRootCertValid) + 1;
+
+    HcfX509TrustAnchorArray trustAnchorArray = { 0 };
+    BuildAnchorArr(inStream, trustAnchorArray);
+
+    const char *crlUri = "http://crl3.digicert.com/DigiCertGlobalRootG2.crl";
+    CfBlob crlDownloadURI = { 0 };
+    crlDownloadURI.size = static_cast<uint32_t>(strlen(crlUri));
+    crlDownloadURI.data = static_cast<uint8_t *>(CfMalloc(crlDownloadURI.size, 0));
+    ASSERT_NE(crlDownloadURI.data, nullptr);
+    (void)memcpy_s(crlDownloadURI.data, crlDownloadURI.size, crlUri, crlDownloadURI.size);
+
+    HcfX509CertChainValidateParams params = { 0 };
+    params.trustAnchors = &trustAnchorArray;
+    HcfRevChkOption data[] = { REVOCATION_CHECK_OPTION_ACCESS_NETWORK };
+    params.revocationCheckParam =
+        ConstructHcfRevocationCheckParam(data, sizeof(data) / sizeof(data[0]), nullptr, &crlDownloadURI);
+    ASSERT_NE(params.revocationCheckParam, nullptr);
+
+    HcfX509CertChainValidateResult result = { 0 };
+    bool loadHttpCalled = false;
+    X509OpensslMock::SetMockFlag(true);
+    ResetMockFunction();
+    EXPECT_CALL(X509OpensslMock::GetInstance(), X509_get_ext_d2i(_, _, _, _))
+        .WillRepeatedly(Invoke([](const X509 *x, int nid, int *crit, int *idx) -> void * {
+            if (nid == NID_crl_distribution_points) {
+                return nullptr;
+            }
+            return __real_X509_get_ext_d2i(x, nid, crit, idx);
+        }));
+    EXPECT_CALL(X509OpensslMock::GetInstance(), X509_CRL_load_http(_, _, _, _))
+        .WillRepeatedly(Invoke([&loadHttpCalled](const char *, BIO *, BIO *, int) -> X509_CRL * {
+            loadHttpCalled = true;
+            return nullptr;
+        }));
+    ret = certChainPem->engineValidate(certChainPem, &params, &result);
+    EXPECT_EQ(ret, CF_ERR_CRYPTO_OPERATION);
+    EXPECT_FALSE(loadHttpCalled);
+    ResetMockFunction();
+    X509OpensslMock::SetMockFlag(false);
+
+    FreeTrustAnchorArr(trustAnchorArray);
+    FreeHcfRevocationCheckParam(params.revocationCheckParam);
+    CfFree(crlDownloadURI.data);
+    crlDownloadURI.data = nullptr;
+    CfObjDestroy(certChainPem);
+}
+
 HWTEST_F(CryptoX509CertChainTestPart3, ContainsOptionTest001, TestSize.Level0)
 {
     bool result = ContainsOption(nullptr, REVOCATION_CHECK_OPTION_ACCESS_NETWORK);

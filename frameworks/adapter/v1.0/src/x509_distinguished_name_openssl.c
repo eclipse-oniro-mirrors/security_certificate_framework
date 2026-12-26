@@ -428,6 +428,49 @@ static X509_NAME *ParseName(const char *cp, int chtype, const char *desc)
     return NULL;
 }
 
+static CfResult ParseNameFromBlob(const CfBlob *inStream, bool bString, X509_NAME **outName)
+{
+    if (!bString) {
+        const unsigned char *in = inStream->data;
+        *outName = d2i_X509_NAME(NULL, &in, inStream->size);
+        if (*outName == NULL) {
+            LOGE("Failed to parse name from der blob!");
+            CfPrintOpensslError();
+            return CF_ERR_CRYPTO_OPERATION;
+        }
+        return CF_SUCCESS;
+    }
+    if (inStream->size == 0) {
+        LOGE("The input string is empty!");
+        return CF_ERR_CRYPTO_OPERATION;
+    }
+    if (inStream->size == UINT32_MAX) {
+        LOGE("The input string length is invalid!");
+        return CF_INVALID_PARAMS;
+    }
+    size_t nameSize = (size_t)inStream->size + 1;
+    char *nameStr = (char *)CfMalloc((uint32_t)nameSize, 0);
+    if (nameStr == NULL) {
+        LOGE("Failed to malloc for name string!");
+        return CF_ERR_MALLOC;
+    }
+    CfResult ret = CF_SUCCESS;
+    if (memcpy_s(nameStr, nameSize, inStream->data, inStream->size) != EOK) {
+        LOGE("Failed to copy name string!");
+        ret = CF_ERR_COPY;
+    } else {
+        nameStr[inStream->size] = '\0';
+        *outName = ParseName(nameStr, MBSTRING_UTF8, "DistinguishedName");
+        if (*outName == NULL) {
+            LOGE("Failed to parse name from string!");
+            CfPrintOpensslError();
+            ret = CF_ERR_CRYPTO_OPERATION;
+        }
+    }
+    CfFree(nameStr);
+    return ret;
+}
+
 CfResult OpensslX509DistinguishedNameSpiCreate(const CfBlob *inStream, const bool bString,
                                                HcfX509DistinguishedNameSpi **spi)
 {
@@ -436,17 +479,9 @@ CfResult OpensslX509DistinguishedNameSpiCreate(const CfBlob *inStream, const boo
         return CF_INVALID_PARAMS;
     }
     X509_NAME *name = NULL;
-    if (bString) {
-        name = ParseName((const char *)inStream->data, MBSTRING_UTF8, "DistinguishedName");
-    } else {
-        const unsigned char *in = inStream->data;
-        name = d2i_X509_NAME(NULL, &in, inStream->size);
-    }
-
-    if (name == NULL) {
-        CfPrintOpensslError();
-        LOGE("the name is null!");
-        return CF_ERR_CRYPTO_OPERATION;
+    CfResult ret = ParseNameFromBlob(inStream, bString, &name);
+    if (ret != CF_SUCCESS) {
+        return ret;
     }
 
     HcfX509DistinguishedNameOpensslImpl *realName = (HcfX509DistinguishedNameOpensslImpl *)CfMalloc(
