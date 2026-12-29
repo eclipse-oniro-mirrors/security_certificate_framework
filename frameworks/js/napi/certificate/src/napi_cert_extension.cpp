@@ -174,9 +174,9 @@ static void CreateCertExtsComplete(napi_env env, napi_status status, void *data)
     DeleteExtsAsyncContext(env, context);
 }
 
-static napi_value CreateCertExtsAsyncWork(napi_env env, ExtsAsyncContext context)
+static napi_value CreateCertExtsAsyncWork(napi_env env, ExtsAsyncContext context, HistogramScopeGuard &guard)
 {
-    napi_create_async_work(
+    napi_status ret = napi_create_async_work(
         env,
         nullptr,
         GetResourceName(env, "CreateCertExtsAsyncWork"),
@@ -184,8 +184,16 @@ static napi_value CreateCertExtsAsyncWork(napi_env env, ExtsAsyncContext context
         CreateCertExtsComplete,
         static_cast<void *>(context),
         &context->async->asyncWork);
+    if (ret != napi_ok) {
+        guard.SetErrorCode(CF_ERR_NAPI);
+        return HandleAsyncWorkFailure(env, context, DeleteExtsAsyncContext, "create async work failed!");
+    }
 
-    napi_queue_async_work(env, context->async->asyncWork);
+    ret = napi_queue_async_work(env, context->async->asyncWork);
+    if (ret != napi_ok) {
+        guard.SetErrorCode(CF_ERR_NAPI);
+        return HandleAsyncWorkFailure(env, context, DeleteExtsAsyncContext, "queue async work failed!");
+    }
     if (context->async->asyncType == ASYNC_TYPE_PROMISE) {
         return context->async->promise;
     } else {
@@ -210,13 +218,12 @@ napi_value NapiCreateCertExtension(napi_env env, napi_callback_info info)
         return nullptr;
     }
 
-    guard.DisableScopeGuard();
-    result = CreateCertExtsAsyncWork(env, context);
+    result = CreateCertExtsAsyncWork(env, context, guard);
     if (result == nullptr) {
         CF_LOG_E("Failed to create exts object in async work");
-        DeleteExtsAsyncContext(env, context);
-        return nullptr;
+        return nullptr; /* context already freed by CreateCertExtsAsyncWork */
     }
+    guard.DisableScopeGuard();
 
     return result;
 }

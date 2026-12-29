@@ -227,7 +227,7 @@ bool GetArrayCertFromNapiValue(napi_env env, napi_value object, HcfX509Certifica
 
 bool GetArrayCRLFromNapiValue(napi_env env, napi_value object, HcfX509CrlArray *crls, bool allowEmptyFlag)
 {
-    napi_valuetype valueType;
+    napi_valuetype valueType = napi_undefined;
     napi_typeof(env, object, &valueType);
     if (valueType == napi_undefined) {
         LOGI("crl list is undefined.");

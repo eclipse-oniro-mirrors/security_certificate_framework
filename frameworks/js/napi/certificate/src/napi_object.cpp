@@ -411,7 +411,7 @@ napi_value CommonOperation(napi_env env, napi_callback_info info, const CfObject
     CfParamSet *inParamSet = NULL;
     int32_t ret = GetInParamSet(env, info, opType, typeValue, inParamSet);
     if (ret != CF_SUCCESS) {
-        napi_throw(env, CertGenerateBusinessError(env, static_cast<CfResult>(ret), "get param failed"));
+        NAPI_LOG_THROW(env, static_cast<CfResult>(ret), "get param failed");
         return nullptr;
     }
 
@@ -419,13 +419,13 @@ napi_value CommonOperation(napi_env env, napi_callback_info info, const CfObject
     ret = DoOperation(obj, opType, inParamSet, &outParamSet);
     CfFreeParamSet(&inParamSet);
     if (ret != CF_SUCCESS) {
-        napi_throw(env, CertGenerateBusinessError(env, static_cast<CfResult>(ret), "do operation failed"));
+        NAPI_LOG_THROW(env, static_cast<CfResult>(ret), "do operation failed");
         return nullptr;
     }
 
     napi_value returnValue = ConvertToNapiValue(env, opType, typeValue, outParamSet);
     if (returnValue == nullptr) {
-        napi_throw(env, CertGenerateBusinessError(env, CF_INVALID_PARAMS, "construct result failed"));
+        NAPI_LOG_THROW(env, CF_INVALID_PARAMS, "construct result failed");
     }
     CfFreeParamSet(&outParamSet);
     return returnValue;

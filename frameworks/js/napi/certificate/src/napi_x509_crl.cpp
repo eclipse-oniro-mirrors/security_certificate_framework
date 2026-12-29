@@ -157,7 +157,10 @@ static bool CreateCallbackAndPromise(
             return false;
         }
     } else {
-        napi_create_promise(env, &context->deferred, &context->promise);
+        if (napi_create_promise(env, &context->deferred, &context->promise) != napi_ok) {
+            NAPI_LOG_THROW(env, CF_ERR_NAPI, "x509 crl: create promise failed!");
+            return false;
+        }
     }
     return true;
 }
@@ -358,15 +361,34 @@ napi_value NapiX509Crl::GetEncoded(napi_env env, napi_callback_info info)
         return nullptr;
     }
 
-    napi_create_async_work(env, nullptr, CertGetResourceName(env, "GetEncoded"), GetEncodedExecute, GetEncodedComplete,
-        static_cast<void *>(context), &context->asyncWork);
+    napi_status ret = napi_create_async_work(env, nullptr, CertGetResourceName(env, "GetEncoded"), GetEncodedExecute,
+        GetEncodedComplete, static_cast<void *>(context), &context->asyncWork);
+    if (ret != napi_ok) {
+        return HandleAsyncWorkFailure(env, context, FreeCryptoFwkCtx, "create async work failed!");
+    }
 
-    napi_queue_async_work(env, context->asyncWork);
+    ret = napi_queue_async_work(env, context->asyncWork);
+    if (ret != napi_ok) {
+        return HandleAsyncWorkFailure(env, context, FreeCryptoFwkCtx, "queue async work failed!");
+    }
     if (context->asyncType == ASYNC_TYPE_PROMISE) {
         return context->promise;
     } else {
         return CertNapiGetNull(env);
     }
+}
+
+static bool CreateVerifyRefs(napi_env env, napi_value thisVar, napi_value keyArg, CfCtx *context)
+{
+    if (napi_create_reference(env, thisVar, 1, &context->cfRef) != napi_ok) {
+        NAPI_LOG_THROW(env, CF_INVALID_PARAMS, "Create reference failed");
+        return false;
+    }
+    if (napi_create_reference(env, keyArg, 1, &context->pubKeyParamsRef) != napi_ok) {
+        NAPI_LOG_THROW(env, CF_INVALID_PARAMS, "Create param ref failed");
+        return false;
+    }
+    return true;
 }
 
 __attribute__((no_sanitize("cfi"))) napi_value NapiX509Crl::Verify(napi_env env, napi_callback_info info)
@@ -394,15 +416,8 @@ __attribute__((no_sanitize("cfi"))) napi_value NapiX509Crl::Verify(napi_env env,
     context->pubKey = pubKey->GetPubKey();
     context->crlClass = this;
 
-    if (napi_create_reference(env, thisVar, 1, &context->cfRef) != napi_ok) {
+    if (!CreateVerifyRefs(env, thisVar, argv[PARAM0], context)) {
         FreeCryptoFwkCtx(env, context);
-        NAPI_LOG_THROW(env, CF_INVALID_PARAMS, "Create reference failed");
-        return nullptr;
-    }
-
-    if (napi_create_reference(env, argv[PARAM0], 1, &context->pubKeyParamsRef) != napi_ok) {
-        FreeCryptoFwkCtx(env, context);
-        NAPI_LOG_THROW(env, CF_INVALID_PARAMS, "Create param ref failed");
         return nullptr;
     }
 
@@ -411,10 +426,16 @@ __attribute__((no_sanitize("cfi"))) napi_value NapiX509Crl::Verify(napi_env env,
         return nullptr;
     }
 
-    napi_create_async_work(env, nullptr, CertGetResourceName(env, "Verify"), VerifyExecute, VerifyComplete,
-        static_cast<void *>(context), &context->asyncWork);
+    napi_status ret = napi_create_async_work(env, nullptr, CertGetResourceName(env, "Verify"),
+        VerifyExecute, VerifyComplete, static_cast<void *>(context), &context->asyncWork);
+    if (ret != napi_ok) {
+        return HandleAsyncWorkFailure(env, context, FreeCryptoFwkCtx, "create async work failed!");
+    }
 
-    napi_queue_async_work(env, context->asyncWork);
+    ret = napi_queue_async_work(env, context->asyncWork);
+    if (ret != napi_ok) {
+        return HandleAsyncWorkFailure(env, context, FreeCryptoFwkCtx, "queue async work failed!");
+    }
     if (context->asyncType == ASYNC_TYPE_PROMISE) {
         return context->promise;
     } else {
@@ -518,11 +539,10 @@ napi_value NapiX509Crl::GetNextUpdate(napi_env env, napi_callback_info info)
 
 static bool GetCrlSerialNumberFromNapiValue(napi_env env, napi_value arg, CfBlob &outBlob)
 {
-    napi_valuetype valueType;
+    napi_valuetype valueType = napi_undefined;
     napi_typeof(env, arg, &valueType);
     if (valueType != napi_number) {
-        napi_throw(env, CertGenerateBusinessError(env, CF_INVALID_PARAMS, "param type error"));
-        LOGE("wrong argument type. expect int type. [Type]: %{public}d", valueType);
+        NAPI_LOG_THROW(env, CF_INVALID_PARAMS, "param type error");
         return false;
     }
 
@@ -530,8 +550,7 @@ static bool GetCrlSerialNumberFromNapiValue(napi_env env, napi_value arg, CfBlob
     uint32_t serialLen = sizeof(int64_t);
     int64_t tmpData = 0;
     if (napi_get_value_int64(env, arg, &tmpData) != napi_ok || tmpData < 0) {
-        napi_throw(env, CertGenerateBusinessError(env, CF_INVALID_PARAMS, "get serialNum failed"));
-        LOGE("can not get int64 value");
+        NAPI_LOG_THROW(env, CF_INVALID_PARAMS, "get serialNum failed");
         return false;
     }
 
@@ -696,11 +715,17 @@ napi_value NapiX509Crl::GetRevokedCertificates(napi_env env, napi_callback_info 
 
     context->returnClassName = returnClassName;
 
-    napi_create_async_work(env, nullptr, CertGetResourceName(env, "GetRevokedCertificates"),
+    napi_status ret = napi_create_async_work(env, nullptr, CertGetResourceName(env, "GetRevokedCertificates"),
         GetRevokedCertificatesExecute, GetRevokedCertificatesComplete, static_cast<void *>(context),
         &context->asyncWork);
+    if (ret != napi_ok) {
+        return HandleAsyncWorkFailure(env, context, FreeCryptoFwkCtx, "create async work failed!");
+    }
 
-    napi_queue_async_work(env, context->asyncWork);
+    ret = napi_queue_async_work(env, context->asyncWork);
+    if (ret != napi_ok) {
+        return HandleAsyncWorkFailure(env, context, FreeCryptoFwkCtx, "queue async work failed!");
+    }
     if (context->asyncType == ASYNC_TYPE_PROMISE) {
         return context->promise;
     } else {
@@ -828,7 +853,7 @@ napi_value NapiX509Crl::GetExtensionsObject(napi_env env, napi_callback_info inf
     if (encodingBlob == nullptr) {
         LOGE("malloc encoding blob failed!");
         CfBlobDataFree(&blob);
-        napi_throw(env, CertGenerateBusinessError(env, CF_ERR_MALLOC, "CfMalloc failed"));
+        NAPI_LOG_THROW(env, CF_ERR_MALLOC, "CfMalloc failed");
         return nullptr;
     }
     if (!ConvertBlobToEncodingBlob(blob, encodingBlob)) {
@@ -1125,7 +1150,7 @@ static napi_value NapiGetIssuerDN(napi_env env, napi_callback_info info)
     }
 
     if (argc == ARGS_SIZE_ONE) {
-        napi_valuetype valueType;
+        napi_valuetype valueType = napi_undefined;
         napi_typeof(env, argv[PARAM0], &valueType);
         if ((valueType != napi_number)) {
             NAPI_LOG_THROW(env, CF_INVALID_PARAMS, "wrong argument type!");
@@ -1288,7 +1313,7 @@ static napi_value NapiToString(napi_env env, napi_callback_info info)
         return nullptr;
     }
     if (argc == ARGS_SIZE_ONE) {
-        napi_valuetype valueType;
+        napi_valuetype valueType = napi_undefined;
         napi_typeof(env, argv[PARAM0], &valueType);
         if ((valueType != napi_number)) {
             NAPI_LOG_THROW(env, CF_INVALID_PARAMS, "wrong argument type!");
@@ -1472,6 +1497,29 @@ void NapiX509Crl::CreateX509CrlComplete(napi_env env, napi_status status, void *
     FreeCryptoFwkCtx(env, context);
 }
 
+static napi_value CreateX509CrlAsyncWork(napi_env env, CfCtx *context, const std::string &createName,
+    HistogramScopeGuard &guard)
+{
+    napi_status ret = napi_create_async_work(env, nullptr, CertGetResourceName(env, createName.c_str()),
+        NapiX509Crl::CreateX509CrlExecute, NapiX509Crl::CreateX509CrlComplete, static_cast<void *>(context),
+        &context->asyncWork);
+    if (ret != napi_ok) {
+        guard.SetErrorCode(CF_ERR_NAPI);
+        return HandleAsyncWorkFailure(env, context, FreeCryptoFwkCtx, "create async work failed!");
+    }
+    ret = napi_queue_async_work(env, context->asyncWork);
+    if (ret != napi_ok) {
+        guard.SetErrorCode(CF_ERR_NAPI);
+        return HandleAsyncWorkFailure(env, context, FreeCryptoFwkCtx, "queue async work failed!");
+    }
+    guard.DisableScopeGuard();
+    if (context->asyncType == ASYNC_TYPE_PROMISE) {
+        return context->promise;
+    } else {
+        return CertNapiGetNull(env);
+    }
+}
+
 napi_value NapiX509Crl::NapiCreateX509CrlBase(napi_env env, napi_callback_info info, std::string createName)
 {
     CfJsApiId apiId = (createName == "createX509Crl") ? API_CREATE_X509_CRL_DEPRECATED : API_CREATE_X509_CRL;
@@ -1509,16 +1557,7 @@ napi_value NapiX509Crl::NapiCreateX509CrlBase(napi_env env, napi_callback_info i
 
     context->createX509CrlName = createName;
 
-    guard.DisableScopeGuard();
-    napi_create_async_work(env, nullptr, CertGetResourceName(env, createName.c_str()), CreateX509CrlExecute,
-        CreateX509CrlComplete, static_cast<void *>(context), &context->asyncWork);
-
-    napi_queue_async_work(env, context->asyncWork);
-    if (context->asyncType == ASYNC_TYPE_PROMISE) {
-        return context->promise;
-    } else {
-        return CertNapiGetNull(env);
-    }
+    return CreateX509CrlAsyncWork(env, context, createName, guard);
 }
 
 napi_value NapiX509Crl::NapiCreateX509Crl(napi_env env, napi_callback_info info)

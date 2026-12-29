@@ -194,6 +194,13 @@ static void DeleteCertChainContext(napi_env env, CfCtx *&context, bool freeCertF
     CF_FREE_PTR(context);
 }
 
+/* Wrapper adapting DeleteCertChainContext for generic calls: default arguments are not part
+ * of the function type, and an overloaded name cannot be resolved as a template argument. */
+static void DeleteCertChainContextNoCert(napi_env env, CfCtx *context)
+{
+    DeleteCertChainContext(env, context, false);
+}
+
 static napi_value CreateCertChainJSInstance(napi_env env)
 {
     napi_value constructor = nullptr;
@@ -220,7 +227,10 @@ static bool CreateCallbackAndPromise(
             return false;
         }
     } else {
-        napi_create_promise(env, &context->async->deferred, &context->async->promise);
+        if (napi_create_promise(env, &context->async->deferred, &context->async->promise) != napi_ok) {
+            NAPI_LOG_THROW(env, CF_ERR_NAPI, "create promise failed!");
+            return false;
+        }
     }
     return true;
 }
@@ -372,10 +382,16 @@ static void BuildX509CertChainComplete(napi_env env, napi_status status, void *d
 
 static napi_value CreateCertChainAsyncWork(napi_env env, CfCtx *context)
 {
-    napi_create_async_work(env, nullptr, GetResourceName(env, "createX509CertChain"), CreateCertChainExecute,
-        CreateCertChainComplete, static_cast<void *>(context), &context->async->asyncWork);
+    napi_status ret = napi_create_async_work(env, nullptr, GetResourceName(env, "createX509CertChain"),
+        CreateCertChainExecute, CreateCertChainComplete, static_cast<void *>(context), &context->async->asyncWork);
+    if (ret != napi_ok) {
+        return HandleAsyncWorkFailure(env, context, DeleteCertChainContextNoCert, "create async work failed!");
+    }
 
-    napi_queue_async_work(env, context->async->asyncWork);
+    ret = napi_queue_async_work(env, context->async->asyncWork);
+    if (ret != napi_ok) {
+        return HandleAsyncWorkFailure(env, context, DeleteCertChainContextNoCert, "queue async work failed!");
+    }
     if (context->async->asyncType == ASYNC_TYPE_PROMISE) {
         return context->async->promise;
     } else {
@@ -385,10 +401,17 @@ static napi_value CreateCertChainAsyncWork(napi_env env, CfCtx *context)
 
 static napi_value CreateCertChainExtAsyncWork(napi_env env, CfCtx *context)
 {
-    napi_create_async_work(env, nullptr, GetResourceName(env, "buildX509CertChain"), BuildX509CertChainExecute,
-        BuildX509CertChainComplete, static_cast<void *>(context), &context->async->asyncWork);
+    napi_status ret = napi_create_async_work(env, nullptr, GetResourceName(env, "buildX509CertChain"),
+        BuildX509CertChainExecute, BuildX509CertChainComplete, static_cast<void *>(context),
+        &context->async->asyncWork);
+    if (ret != napi_ok) {
+        return HandleAsyncWorkFailure(env, context, DeleteCertChainContextNoCert, "create async work failed!");
+    }
 
-    napi_queue_async_work(env, context->async->asyncWork);
+    ret = napi_queue_async_work(env, context->async->asyncWork);
+    if (ret != napi_ok) {
+        return HandleAsyncWorkFailure(env, context, DeleteCertChainContextNoCert, "queue async work failed!");
+    }
     if (context->async->asyncType == ASYNC_TYPE_PROMISE) {
         return context->async->promise;
     } else {
@@ -431,15 +454,54 @@ static void ValidateComplete(napi_env env, napi_status status, void *data)
 
 static napi_value ValidateAsyncWork(napi_env env, CfCtx *context)
 {
-    napi_create_async_work(env, nullptr, GetResourceName(env, "Validate"), ValidateExecute, ValidateComplete,
-        static_cast<void *>(context), &context->async->asyncWork);
+    napi_status ret = napi_create_async_work(env, nullptr, GetResourceName(env, "Validate"),
+        ValidateExecute, ValidateComplete, static_cast<void *>(context), &context->async->asyncWork);
+    if (ret != napi_ok) {
+        return HandleAsyncWorkFailure(env, context, DeleteCertChainContextNoCert, "create async work failed!");
+    }
 
-    napi_queue_async_work(env, context->async->asyncWork);
+    ret = napi_queue_async_work(env, context->async->asyncWork);
+    if (ret != napi_ok) {
+        return HandleAsyncWorkFailure(env, context, DeleteCertChainContextNoCert, "queue async work failed!");
+    }
     if (context->async->asyncType == ASYNC_TYPE_PROMISE) {
         return context->async->promise;
     } else {
         return NapiGetNull(env);
     }
+}
+
+static CfResult SetupValidateContext(napi_env env, napi_value thisVar, size_t argc,
+    napi_value argv[], CfCtx *context)
+{
+    if (!CreateCallbackAndPromise(env, context, argc, ARGS_SIZE_TWO, argv[PARAM1])) {
+        /* The helper already threw; record the same code JS actually receives: a non-function
+         * callback reports CF_INVALID_PARAMS, otherwise CF_ERR_NAPI. */
+        CfResult errCode = CF_ERR_NAPI;
+        napi_valuetype valueType = napi_undefined;
+        if ((context->async->asyncType == ASYNC_TYPE_CALLBACK) &&
+            (napi_typeof(env, argv[PARAM1], &valueType) == napi_ok) && (valueType != napi_function)) {
+            errCode = CF_INVALID_PARAMS;
+        }
+        DeleteCertChainContext(env, context);
+        return errCode;
+    }
+    if (!BuildX509CertChainValidateParams(env, argv[PARAM0], context->params)) {
+        DeleteCertChainContext(env, context);
+        NAPI_LOG_THROW(env, CF_INVALID_PARAMS, "BuildX509CertChainValidateParams failed!");
+        return CF_INVALID_PARAMS;
+    }
+    if (napi_create_reference(env, thisVar, 1, &context->cfRef) != napi_ok) {
+        DeleteCertChainContext(env, context);
+        NAPI_LOG_THROW(env, CF_INVALID_PARAMS, "Create reference failed!");
+        return CF_INVALID_PARAMS;
+    }
+    if (napi_create_reference(env, argv[PARAM0], 1, &context->certChainValidateParamsRef) != napi_ok) {
+        DeleteCertChainContext(env, context);
+        NAPI_LOG_THROW(env, CF_INVALID_PARAMS, "create param ref failed!");
+        return CF_INVALID_PARAMS;
+    }
+    return CF_SUCCESS;
 }
 
 napi_value NapiX509CertChain::Validate(napi_env env, napi_callback_info info)
@@ -462,32 +524,12 @@ napi_value NapiX509CertChain::Validate(napi_env env, napi_callback_info info)
         return nullptr;
     }
 
-    if (!CreateCallbackAndPromise(env, context, argc, ARGS_SIZE_TWO, argv[PARAM1])) {
-        DeleteCertChainContext(env, context);
-        guard.SetErrorCode(CF_INVALID_PARAMS);
-        NAPI_LOG_THROW(env, CF_INVALID_PARAMS, "CreateCallbackAndPromise failed!");
-        return nullptr;
-    }
     context->certChainClass = this;
     context->certChain = GetCertChain();
-    if (!BuildX509CertChainValidateParams(env, argv[PARAM0], context->params)) {
-        DeleteCertChainContext(env, context);
-        guard.SetErrorCode(CF_INVALID_PARAMS);
-        NAPI_LOG_THROW(env, CF_INVALID_PARAMS, "BuildX509CertChainValidateParams failed!");
-        return nullptr;
-    }
-
-    if (napi_create_reference(env, thisVar, 1, &context->cfRef) != napi_ok) {
-        DeleteCertChainContext(env, context);
-        guard.SetErrorCode(CF_INVALID_PARAMS);
-        NAPI_LOG_THROW(env, CF_INVALID_PARAMS, "Create reference failed!");
-        return nullptr;
-    }
-    if (napi_create_reference(env, argv[PARAM0], 1, &context->certChainValidateParamsRef) != napi_ok) {
-        DeleteCertChainContext(env, context);
-        guard.SetErrorCode(CF_INVALID_PARAMS);
-        NAPI_LOG_THROW(env, CF_INVALID_PARAMS, "create param ref failed!");
-        return nullptr;
+    CfResult err = SetupValidateContext(env, thisVar, argc, argv, context);
+    if (err != CF_SUCCESS) {
+        guard.SetErrorCode(err);
+        return nullptr; /* context already freed by SetupValidateContext */
     }
 
     guard.DisableScopeGuard();
@@ -537,7 +579,7 @@ static napi_value CreateX509CertChainByArray(napi_env env, napi_value param)
     if (res != CF_SUCCESS) {
         LOGE("HcfCertChainCreate failed!");
         CF_FREE_PTR(certs.data);
-        napi_throw(env, CertGenerateBusinessError(env, res, "create cert chain by arr failed!"));
+        NAPI_LOG_THROW(env, res, "create cert chain by arr failed!");
         return nullptr;
     }
     bool certChainConsumed = false;
@@ -569,7 +611,6 @@ static napi_value CreateX509CertChainByEncodingBlob(napi_env env, size_t argc, n
 
     if (!CreateCallbackAndPromise(env, context, argc, ARGS_SIZE_TWO, param2)) {
         DeleteCertChainContext(env, context);
-        NAPI_LOG_THROW(env, CF_INVALID_PARAMS, "Create Callback Promise failed!");
         return nullptr;
     }
     if (!GetEncodingBlobFromValue(env, param1, &context->encodingBlob)) {
@@ -729,11 +770,17 @@ static void CreateTrustAnchorsWithKeyStoreComplete(napi_env env, napi_status sta
 
 static napi_value CreateTrustAnchorsWithKeyStoreAsyncWork(napi_env env, CfCtx *context)
 {
-    napi_create_async_work(env, nullptr, GetResourceName(env, "createTrustAnchorsWithKeyStore"),
+    napi_status ret = napi_create_async_work(env, nullptr, GetResourceName(env, "createTrustAnchorsWithKeyStore"),
         CreateTrustAnchorsWithKeyStoreExecute, CreateTrustAnchorsWithKeyStoreComplete, static_cast<void *>(context),
         &context->async->asyncWork);
+    if (ret != napi_ok) {
+        return HandleAsyncWorkFailure(env, context, DeleteCertChainContextNoCert, "create async work failed!");
+    }
 
-    napi_queue_async_work(env, context->async->asyncWork);
+    ret = napi_queue_async_work(env, context->async->asyncWork);
+    if (ret != napi_ok) {
+        return HandleAsyncWorkFailure(env, context, DeleteCertChainContextNoCert, "queue async work failed!");
+    }
     if (context->async->asyncType == ASYNC_TYPE_PROMISE) {
         return context->async->promise;
     } else {
@@ -759,7 +806,11 @@ static napi_value CreateTrustAnchorsWithKeyStore(napi_env env, size_t argc, napi
         DeleteCertChainContext(env, context);
         return nullptr;
     }
-    napi_create_promise(env, &context->async->deferred, &context->async->promise);
+    if (napi_create_promise(env, &context->async->deferred, &context->async->promise) != napi_ok) {
+        NAPI_LOG_THROW(env, CF_ERR_NAPI, "create promise failed!");
+        DeleteCertChainContext(env, context);
+        return nullptr;
+    }
 
     context->keyStore = CertGetBlobFromUint8ArrJSParams(env, param1);
     if (context->keyStore == nullptr) {
@@ -1118,19 +1169,19 @@ static napi_value ParsePkcs12AsyncWork(napi_env env, napi_value thisVar, ParsePk
         NAPI_LOG_THROW(env, CF_ERR_NAPI, "Create promise failed!");
         return nullptr;
     }
-    napi_create_async_work(
+    napi_status status = napi_create_async_work(
         env, nullptr, CertGetResourceName(env, "parsePkcs12"),
         ParsePkcs12Execute,
         ParsePkcs12Complete,
         static_cast<void *>(context),
         &context->asyncWork);
-
-    napi_status status = napi_queue_async_work(env, context->asyncWork);
     if (status != napi_ok) {
-        FreeParsePkcs12Ctx(env, context);
-        context = nullptr;
-        NAPI_LOG_THROW(env, CF_ERR_NAPI, "napi_queue_async_work failed!");
-        return nullptr;
+        return HandleAsyncWorkFailure(env, context, FreeParsePkcs12Ctx, "napi_create_async_work failed!");
+    }
+
+    status = napi_queue_async_work(env, context->asyncWork);
+    if (status != napi_ok) {
+        return HandleAsyncWorkFailure(env, context, FreeParsePkcs12Ctx, "napi_queue_async_work failed!");
     }
     return context->promise;
 }
@@ -1667,18 +1718,19 @@ static napi_value CreatePkcs12AsyncWork(napi_env env, napi_value thisVar, Create
         return nullptr;
     }
 
-    napi_create_async_work(
+    napi_status status = napi_create_async_work(
         env, nullptr, CertGetResourceName(env, "createPkcs12"),
         CreatePkcs12Execute,
         CreatePkcs12Complete,
         static_cast<void *>(context),
         &context->asyncWork);
-
-    napi_status status = napi_queue_async_work(env, context->asyncWork);
     if (status != napi_ok) {
-        FreeCreatePkcs12Ctx(env, context);
-        NAPI_LOG_THROW(env, CF_ERR_NAPI, "napi_queue_async_work failed!");
-        return nullptr;
+        return HandleAsyncWorkFailure(env, context, FreeCreatePkcs12Ctx, "napi_create_async_work failed!");
+    }
+
+    status = napi_queue_async_work(env, context->asyncWork);
+    if (status != napi_ok) {
+        return HandleAsyncWorkFailure(env, context, FreeCreatePkcs12Ctx, "napi_queue_async_work failed!");
     }
     return context->promise;
 }
@@ -1778,7 +1830,7 @@ bool GetMaxlength(napi_env env, napi_value obj, HcfX509CertChainBuildParameters 
         LOGE("failed to get max length!");
         return false;
     }
-    napi_valuetype valueType;
+    napi_valuetype valueType = napi_undefined;
     napi_typeof(env, data, &valueType);
     if ((valueType != napi_number) && (valueType != napi_undefined) && (valueType != napi_null)) {
         LOGE("%{public}s valueType is null or undefined.", CERT_TAG_MAX_LENGTH.c_str());
@@ -1860,7 +1912,6 @@ static napi_value CreateX509CertChainExtReturn(napi_env env, size_t argc, napi_v
 
     if (!CreateCallbackAndPromise(env, context, argc, ARGS_SIZE_ONE, nullptr)) {
         DeleteCertChainContext(env, context);
-        NAPI_LOG_THROW(env, CF_INVALID_PARAMS, "Create Callback Promise failed!");
         return nullptr;
     }
     if (napi_create_reference(env, param, 1, &context->async->paramRef) != napi_ok) {

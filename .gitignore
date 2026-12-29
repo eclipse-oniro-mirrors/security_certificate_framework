@@ -1,0 +1,12 @@
+# Build outputs
+/out/
+/CMakeFiles/
+/CMakeCache.txt
+/compile_commands.json
+
+# Editor or IDE
+*.code-workspace
+.cache/
+.clangd/
+.idea/
+.vscode/

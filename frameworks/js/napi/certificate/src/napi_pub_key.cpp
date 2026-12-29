@@ -70,9 +70,7 @@ napi_value NapiPubKey::JsGetEncoded(napi_env env, napi_callback_info info)
     NapiPubKey *napiPubKey = nullptr;
     napi_unwrap(env, thisVar, reinterpret_cast<void **>(&napiPubKey));
     if (napiPubKey == nullptr) {
-        LOGE("napiPubKey is nullptr!");
-        napi_throw(env, CertGenerateBusinessError(env, CF_ERR_NAPI,
-            "Failed to convert parameters between ArkTS and C!"));
+        NAPI_LOG_THROW(env, CF_ERR_NAPI, "Failed to convert parameters between ArkTS and C!");
         return nullptr;
     }
     HcfPubKey *pubKey = napiPubKey->GetPubKey();

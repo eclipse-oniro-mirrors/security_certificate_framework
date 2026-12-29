@@ -105,7 +105,7 @@ static bool GetCRLNum(napi_env env, napi_value arg, const std::string nameTag, C
 
 bool BuildX509CrlMatchParams(napi_env env, napi_value arg, HcfX509CrlMatchParams *&matchParams)
 {
-    napi_valuetype type;
+    napi_valuetype type = napi_undefined;
     napi_typeof(env, arg, &type);
     if (type != napi_object) {
         LOGE("wrong argument type. expect object type. [Type]: %{public}d", type);

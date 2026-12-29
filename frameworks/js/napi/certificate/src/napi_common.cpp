@@ -42,7 +42,10 @@ static bool GetCallback(napi_env env, napi_value object, napi_ref *callBack)
         return false;
     }
 
-    napi_create_reference(env, object, 1, callBack);
+    if (napi_create_reference(env, object, 1, callBack) != napi_ok) {
+        NAPI_LOG_THROW(env, CF_ERR_NAPI, "create callback reference failed!");
+        return false;
+    }
     return true;
 }
 
@@ -50,12 +53,15 @@ bool GetCallbackAndPromise(napi_env env, AsyncCtx async, napi_value arg)
 {
     if (async->asyncType == ASYNC_TYPE_CALLBACK) {
         if (!GetCallback(env, arg, &async->callback)) {
-            napi_throw(env, CertGenerateBusinessError(env, CF_INVALID_PARAMS, "get callback type error"));
+            NAPI_LOG_THROW(env, CF_INVALID_PARAMS, "get callback type error");
             CF_LOG_E("get callback failed!");
             return false;
         }
     } else {
-        napi_create_promise(env, &async->deferred, &async->promise);
+        if (napi_create_promise(env, &async->deferred, &async->promise) != napi_ok) {
+            NAPI_LOG_THROW(env, CF_ERR_NAPI, "create promise failed!");
+            return false;
+        }
     }
     return true;
 }

@@ -146,11 +146,20 @@ void AppendCertSubjectToErrorMsg(X509 *cert, CertVerifyResultInner *result)
     }
 
     uint32_t len = 0;
-    (void)memcpy_s(result->errorMsgBuf, sizeof(result->errorMsgBuf), result->errorMsg, strlen(result->errorMsg));
+    if (memcpy_s(result->errorMsgBuf, sizeof(result->errorMsgBuf),
+        result->errorMsg, strlen(result->errorMsg)) != EOK) {
+        return;
+    }
     len += strlen(result->errorMsg);
-    (void)memcpy_s(result->errorMsgBuf + len, sizeof(result->errorMsgBuf) - len, prefix, strlen(prefix));
+    if (memcpy_s(result->errorMsgBuf + len, sizeof(result->errorMsgBuf) - len,
+        prefix, strlen(prefix)) != EOK) {
+        return;
+    }
     len += strlen(prefix);
-    (void)memcpy_s(result->errorMsgBuf + len, sizeof(result->errorMsgBuf) - len, subjectName, strlen(subjectName));
+    if (memcpy_s(result->errorMsgBuf + len, sizeof(result->errorMsgBuf) - len,
+        subjectName, strlen(subjectName)) != EOK) {
+        return;
+    }
     len += strlen(subjectName);
     result->errorMsgBuf[len] = '\0';
     result->errorMsg = result->errorMsgBuf;

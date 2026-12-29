@@ -167,8 +167,7 @@ napi_value NapiX509DistinguishedName::GetName(napi_env env, napi_callback_info i
     napi_value thisVar = nullptr;
     napi_get_cb_info(env, info, &argc, argv, &thisVar, nullptr);
     if (!CertCheckArgsCount(env, argc, ARGS_SIZE_ONE, false)) {
-        LOGE("CertCheckArgsCount error");
-        napi_throw(env, CertGenerateBusinessError(env, CF_INVALID_PARAMS, "CertCheckArgsCount failed"));
+        NAPI_LOG_THROW(env, CF_INVALID_PARAMS, "CertCheckArgsCount failed");
         return nullptr;
     }
     HcfX509DistinguishedName *x509Name = GetX509DistinguishedName();
@@ -278,7 +277,7 @@ static napi_value NapiGetName(napi_env env, napi_callback_info info)
         NAPI_LOG_THROW(env, CF_ERR_NAPI, "x509Cert is nullptr!");
         return nullptr;
     }
-    napi_valuetype valueType0;
+    napi_valuetype valueType0 = napi_undefined;
     if (argc == ARGS_SIZE_ONE) {
         napi_typeof(env, argv[PARAM0], &valueType0);
         if (valueType0 == napi_number) {
@@ -292,7 +291,7 @@ static napi_value NapiGetName(napi_env env, napi_callback_info info)
             return x509Name->GetName(env, info);
         }
     } else if (argc == ARGS_SIZE_TWO) {
-        napi_valuetype valueType1;
+        napi_valuetype valueType1 = napi_undefined;
         napi_typeof(env, argv[PARAM0], &valueType0);
         napi_typeof(env, argv[PARAM1], &valueType1);
         if (valueType0 != napi_string || valueType1 != napi_number) {
@@ -316,6 +315,26 @@ static napi_value X509DistinguishedNameConstructor(napi_env env, napi_callback_i
     return thisVar;
 }
 
+static napi_value CreateDistinguishedNameAsyncWork(napi_env env, CfCtx *context, HistogramScopeGuard &guard)
+{
+    napi_status ret = napi_create_async_work(env, nullptr, CertGetResourceName(env, "createX500DistinguishedName"),
+        NapiX509DistinguishedName::CreateDistinguishedNameExecute,
+        NapiX509DistinguishedName::CreateDistinguishedNameComplete,
+        static_cast<void *>(context),
+        &context->asyncWork);
+    if (ret != napi_ok) {
+        guard.SetErrorCode(CF_ERR_NAPI);
+        return HandleAsyncWorkFailure(env, context, FreeCryptoFwkCtx, "create async work failed!");
+    }
+    ret = napi_queue_async_work(env, context->asyncWork);
+    if (ret != napi_ok) {
+        guard.SetErrorCode(CF_ERR_NAPI);
+        return HandleAsyncWorkFailure(env, context, FreeCryptoFwkCtx, "queue async work failed!");
+    }
+    guard.DisableScopeGuard();
+    return context->promise;
+}
+
 napi_value NapiX509DistinguishedName::NapiCreateX509DistinguishedName(napi_env env, napi_callback_info info)
 {
     HistogramScopeGuard guard(API_CREATE_X500_DISTINGUISHED_NAME);
@@ -324,23 +343,26 @@ napi_value NapiX509DistinguishedName::NapiCreateX509DistinguishedName(napi_env e
     napi_value thisVar = nullptr;
     napi_get_cb_info(env, info, &argc, argv, &thisVar, nullptr);
     if (!CertCheckArgsCount(env, argc, ARGS_SIZE_ONE, false)) {
-        LOGE("CertCheckArgsCount error");
         guard.SetErrorCode(CF_INVALID_PARAMS);
-        napi_throw(env, CertGenerateBusinessError(env, CF_INVALID_PARAMS, "CertCheckArgsCount failed"));
+        NAPI_LOG_THROW(env, CF_INVALID_PARAMS, "CertCheckArgsCount failed");
         return nullptr;
     }
 
     CfCtx *context = static_cast<CfCtx *>(CfMalloc(sizeof(CfCtx), 0));
     if (context == nullptr) {
-        LOGE("malloc context failed!");
         guard.SetErrorCode(CF_ERR_MALLOC);
-        napi_throw(env, CertGenerateBusinessError(env, CF_ERR_MALLOC, "CfMalloc failed"));
+        NAPI_LOG_THROW(env, CF_ERR_MALLOC, "CfMalloc failed");
         return nullptr;
     }
 
-    napi_create_promise(env, &context->deferred, &context->promise);
+    if (napi_create_promise(env, &context->deferred, &context->promise) != napi_ok) {
+        guard.SetErrorCode(CF_ERR_NAPI);
+        NAPI_LOG_THROW(env, CF_ERR_NAPI, "create promise failed!");
+        FreeCryptoFwkCtx(env, context);
+        return nullptr;
+    }
 
-    napi_valuetype valueType;
+    napi_valuetype valueType = napi_undefined;
     napi_typeof(env, argv[PARAM0], &valueType);
     if (valueType != napi_string) {
         context->inPara = CertGetBlobFromUint8ArrJSParams(env, argv[PARAM0]);
@@ -357,15 +379,7 @@ napi_value NapiX509DistinguishedName::NapiCreateX509DistinguishedName(napi_env e
         return nullptr;
     }
 
-    guard.DisableScopeGuard();
-    napi_create_async_work(env, nullptr, CertGetResourceName(env, "createX500DistinguishedName"),
-        CreateDistinguishedNameExecute,
-        CreateDistinguishedNameComplete,
-        static_cast<void *>(context),
-        &context->asyncWork);
-
-    napi_queue_async_work(env, context->asyncWork);
-    return context->promise;
+    return CreateDistinguishedNameAsyncWork(env, context, guard);
 }
 
 void NapiX509DistinguishedName::DefineX509DistinguishedNameJSClass(napi_env env, napi_value exports)
@@ -408,7 +422,7 @@ napi_value ConstructX509DistinguishedName(HcfX509DistinguishedName *x509Name,
         x509Name = nullptr;
         CfObjDestroy(x509NameUtf8);
         x509NameUtf8 = nullptr;
-        napi_throw(env, CertGenerateBusinessError(env, CF_ERR_MALLOC, "NapiX509DistinguishedName new failed"));
+        NAPI_LOG_THROW(env, CF_ERR_MALLOC, "NapiX509DistinguishedName new failed");
         return nullptr;
     }
     x509NameClass->SetX509DistinguishedNameUtf8(x509NameUtf8);

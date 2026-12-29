@@ -365,7 +365,7 @@ static bool GetRevocationCheckParam(napi_env env, napi_value arg, HcfRevocationC
         LOGI("RevocationCheckParam do not exist!");
         return true;
     }
-    napi_valuetype valueType;
+    napi_valuetype valueType = napi_undefined;
     napi_typeof(env, rckObj, &valueType);
     if (valueType == napi_null || valueType != napi_object) {
         LOGE("Failed to check input param!");
@@ -471,7 +471,7 @@ static bool GetUseSystemCa(napi_env env, napi_value arg, bool *trustSystemCa)
         LOGE("get property %{public}s failed!", CERT_CHAIN_VALIDATE_TAG_TRUST_SYSTEM_CA.c_str());
         return false;
     }
-    napi_valuetype valueType;
+    napi_valuetype valueType = napi_undefined;
     napi_typeof(env, obj, &valueType);
     if (valueType == napi_undefined) {
         LOGE("%{public}s valueType is null or undefined.", CERT_CHAIN_VALIDATE_TAG_TRUST_SYSTEM_CA.c_str());
@@ -535,7 +535,7 @@ void FreeTrustAnchorArray(HcfX509TrustAnchorArray *trustAnchorArray, bool freeCe
 
 bool BuildX509CertChainValidateParams(napi_env env, napi_value arg, HcfX509CertChainValidateParams &param)
 {
-    napi_valuetype type;
+    napi_valuetype type = napi_undefined;
     napi_typeof(env, arg, &type);
     if (type != napi_object) {
         LOGE("wrong argument type. expect string type. [Type]: %{public}d", type);

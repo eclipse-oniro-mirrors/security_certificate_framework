@@ -26,7 +26,6 @@
 #include "napi_cert_utils.h"
 #include "napi_x509_certificate.h"
 #include "napi_common.h"
-#include "napi_cert_utils.h"
 #include "napi_cert_crl_common.h"
 #include "cert_crl_common.h"
 
@@ -235,8 +234,8 @@ napi_value NapiCertCmsGenerator::AddSigner(napi_env env, napi_callback_info info
     napi_value argv[ARGS_SIZE_THREE] = { nullptr };
     napi_get_cb_info(env, info, &argc, argv, &thisVar, nullptr);
     if (argc != expectedArgc) {
-        napi_throw(env, CertGenerateBusinessError(env, CF_INVALID_PARAMS, "wrong argument num."));
-        LOGE("wrong argument num. require %{public}zu arguments. [Argc]: %{public}zu!", ARGS_SIZE_THREE, argc);
+        LOGE("wrong argument num. require %{public}zu arguments. [Argc]: %{public}zu!", expectedArgc, argc);
+        NAPI_LOG_THROW(env, CF_INVALID_PARAMS, "wrong argument num.");
         return nullptr;
     }
 
@@ -366,8 +365,7 @@ static CfBlob *CertGetCmsBlobFromUint8ArrJSParams(napi_env env, napi_value arg)
 
     CfBlob *blob = static_cast<CfBlob *>(CfMallocEx(sizeof(CfBlob)));
     if (blob == nullptr) {
-        LOGE("Failed to allocate blob memory!");
-        napi_throw(env, CertGenerateBusinessError(env, CF_ERR_MALLOC, "malloc failed!"));
+        NAPI_LOG_THROW(env, CF_ERR_MALLOC, "malloc failed!");
         return nullptr;
     }
 
@@ -380,8 +378,7 @@ static CfBlob *CertGetCmsBlobFromUint8ArrJSParams(napi_env env, napi_value arg)
         return nullptr;
     }
     if (memcpy_s(blob->data, len, data, len) != EOK) {
-        LOGE("memcpy_s blob data failed!");
-        napi_throw(env, CertGenerateBusinessError(env, CF_ERR_COPY, "copy memory failed!"));
+        NAPI_LOG_THROW(env, CF_ERR_COPY, "copy memory failed!");
         CfFree(blob->data);
         blob->data = nullptr;
         CfFree(blob);
@@ -422,7 +419,10 @@ static bool BuildCmsDoFinalCtx(napi_env env, napi_callback_info info, CmsDoFinal
         LOGE("create generator ref failed!");
         return false;
     }
-    napi_create_promise(env, &ctx->deferred, &ctx->promise);
+    if (napi_create_promise(env, &ctx->deferred, &ctx->promise) != napi_ok) {
+        NAPI_LOG_THROW(env, CF_ERR_NAPI, "create promise failed!");
+        return false;
+    }
     return true;
 }
 
@@ -504,7 +504,7 @@ static napi_value NewCmsDoFinalAsyncWork(napi_env env, CmsDoFinalCtx *ctx)
 {
     napi_value resourceName = nullptr;
     napi_create_string_utf8(env, "doFinal", NAPI_AUTO_LENGTH, &resourceName);
-    napi_create_async_work(
+    napi_status ret = napi_create_async_work(
         env, nullptr, resourceName,
         [](napi_env env, void *data) {
             CmsDoFinalAsyncWorkProcess(env, data);
@@ -516,8 +516,14 @@ static napi_value NewCmsDoFinalAsyncWork(napi_env env, CmsDoFinalCtx *ctx)
         },
         static_cast<void *>(ctx),
         &ctx->asyncWork);
+    if (ret != napi_ok) {
+        return HandleAsyncWorkFailure(env, ctx, FreeCmsDoFinalCtx, "create async work failed!");
+    }
 
-    napi_queue_async_work(env, ctx->asyncWork);
+    ret = napi_queue_async_work(env, ctx->asyncWork);
+    if (ret != napi_ok) {
+        return HandleAsyncWorkFailure(env, ctx, FreeCmsDoFinalCtx, "queue async work failed!");
+    }
     return ctx->promise;
 }
 
@@ -594,7 +600,7 @@ napi_value NapiCertCmsGenerator::DoFinalSync(napi_env env, napi_callback_info in
     napi_get_cb_info(env, info, &argc, argv, &thisVar, nullptr);
     if ((argc != expectedArgc) && (argc != (expectedArgc - 1))) {
         LOGE("wrong argument num. require %{public}zu arguments. [Argc]: %{public}zu!", expectedArgc, argc);
-        napi_throw(env, CertGenerateBusinessError(env, CF_INVALID_PARAMS, "wrong argument num."));
+        NAPI_LOG_THROW(env, CF_INVALID_PARAMS, "wrong argument num.");
         return nullptr;
     }
     NapiCertCmsGenerator *napiCmsGenerator = nullptr;
@@ -610,7 +616,7 @@ napi_value NapiCertCmsGenerator::DoFinalSync(napi_env env, napi_callback_info in
     HcfCmsGeneratorOptions *options = nullptr;
     options = static_cast<HcfCmsGeneratorOptions *>(CfMalloc(sizeof(HcfCmsGeneratorOptions), 0));
     if (options == nullptr) {
-        napi_throw(env, CertGenerateBusinessError(env, CF_ERR_MALLOC, "malloc options failed!"));
+        NAPI_LOG_THROW(env, CF_ERR_MALLOC, "malloc options failed!");
         CfBlobDataFree(content);
         CfFree(content);
         return nullptr;
@@ -620,8 +626,7 @@ napi_value NapiCertCmsGenerator::DoFinalSync(napi_env env, napi_callback_info in
     options->isDetachedContent = false;
     if (argc == expectedArgc) {
         if (!GetCmsGeneratorOptionsFromValue(env, argv[PARAM1], &options)) {
-            napi_throw(env, CertGenerateBusinessError(env, CF_INVALID_PARAMS,
-            "GetCmsGeneratorOptionsFromValue failed!"));
+            NAPI_LOG_THROW(env, CF_INVALID_PARAMS, "GetCmsGeneratorOptionsFromValue failed!");
             CfBlobDataFree(content);
             CfFree(content);
             FreeCmsGeneratorOptions(options);
@@ -723,7 +728,7 @@ static CfResult GetKeyTransInfo(napi_env env, napi_value arg, CmsRecipientInfo *
     bool result = false;
     if (napi_has_named_property(env, arg, name, &result) != napi_ok) {
         LOGE("check %{public}s property failed!", name);
-        napi_throw(env, CertGenerateBusinessError(env, CF_ERR_NAPI, "napi_has_named_property failed!"));
+        NAPI_LOG_THROW(env, CF_ERR_NAPI, "napi_has_named_property failed!");
         return CF_ERR_NAPI;
     }
     if (!result) {
@@ -735,7 +740,7 @@ static CfResult GetKeyTransInfo(napi_env env, napi_value arg, CmsRecipientInfo *
     napi_status status = napi_get_named_property(env, arg, name, &keyTransInfoObj);
     if (status != napi_ok || keyTransInfoObj == nullptr) {
         LOGE("get property %{public}s failed!", name);
-        napi_throw(env, CertGenerateBusinessError(env, CF_ERR_NAPI, "napi_get_named_property failed!"));
+        NAPI_LOG_THROW(env, CF_ERR_NAPI, "napi_get_named_property failed!");
         return CF_ERR_NAPI;
     }
 
@@ -743,7 +748,7 @@ static CfResult GetKeyTransInfo(napi_env env, napi_value arg, CmsRecipientInfo *
     status = napi_typeof(env, keyTransInfoObj, &valueType);
     if (status != napi_ok) {
         LOGE("Failed to get %{public}s object type!", name);
-        napi_throw(env, CertGenerateBusinessError(env, CF_ERR_NAPI, "napi_typeof failed!"));
+        NAPI_LOG_THROW(env, CF_ERR_NAPI, "napi_typeof failed!");
         return CF_ERR_NAPI;
     }
     if (valueType == napi_undefined) {
@@ -837,7 +842,7 @@ static CfResult GetKeyAgreeInfo(napi_env env, napi_value arg, CmsRecipientInfo *
     bool result = false;
     if (napi_has_named_property(env, arg, name, &result) != napi_ok) {
         LOGE("check %{public}s property failed!", name);
-        napi_throw(env, CertGenerateBusinessError(env, CF_ERR_NAPI, "napi_has_named_property failed!"));
+        NAPI_LOG_THROW(env, CF_ERR_NAPI, "napi_has_named_property failed!");
         return CF_ERR_NAPI;
     }
     if (!result) {
@@ -849,7 +854,7 @@ static CfResult GetKeyAgreeInfo(napi_env env, napi_value arg, CmsRecipientInfo *
     napi_status status = napi_get_named_property(env, arg, name, &keyAgreeInfoObj);
     if (status != napi_ok || keyAgreeInfoObj == nullptr) {
         LOGE("get property %{public}s failed!", name);
-        napi_throw(env, CertGenerateBusinessError(env, CF_ERR_NAPI, "napi_get_named_property failed!"));
+        NAPI_LOG_THROW(env, CF_ERR_NAPI, "napi_get_named_property failed!");
         return CF_ERR_NAPI;
     }
 
@@ -857,7 +862,7 @@ static CfResult GetKeyAgreeInfo(napi_env env, napi_value arg, CmsRecipientInfo *
     status = napi_typeof(env, keyAgreeInfoObj, &valueType);
     if (status != napi_ok) {
         LOGE("Failed to get %{public}s object type!", name);
-        napi_throw(env, CertGenerateBusinessError(env, CF_ERR_NAPI, "napi_typeof failed!"));
+        NAPI_LOG_THROW(env, CF_ERR_NAPI, "napi_typeof failed!");
         return CF_ERR_NAPI;
     }
     if (valueType == napi_undefined) {
@@ -878,9 +883,7 @@ static CfResult GetKeyAgreeInfo(napi_env env, napi_value arg, CmsRecipientInfo *
 
     if (!GetKeyAgreeRecipientInfoFromValue(env, keyAgreeInfoObj, keyAgreeInfo)) {
         CfFree(keyAgreeInfo);
-        LOGE("GetKeyAgreeRecipientInfoFromValue failed!");
-        napi_throw(env, CertGenerateBusinessError(env, CF_ERR_PARAMETER_CHECK,
-            "GetKeyAgreeRecipientInfoFromValue failed!"));
+        NAPI_LOG_THROW(env, CF_ERR_PARAMETER_CHECK, "GetKeyAgreeRecipientInfoFromValue failed!");
         return CF_ERR_PARAMETER_CHECK;
     }
     recInfo->keyAgreeInfo = keyAgreeInfo;
@@ -1008,27 +1011,28 @@ CmsRecipientInfo *AllocRecipientInfo(napi_env env, AddRecInfoCtx *context, napi_
     return recInfo;
 }
 
-bool SetupAddRecipientInfoAsync(napi_env env, AddRecInfoCtx *context)
+napi_value SetupAddRecipientInfoAsync(napi_env env, AddRecInfoCtx *context)
 {
     napi_status status = napi_create_promise(env, &context->deferred, &context->promise);
     if (status != napi_ok) {
         FreeAddRecInfoCtx(env, context);
         NAPI_LOG_THROW(env, CF_ERR_NAPI, "create promise failed!");
-        return false;
+        return nullptr;
     }
-    napi_create_async_work(
+    status = napi_create_async_work(
         env, nullptr, CertGetResourceName(env, "addRecipientInfo"),
         AddRecipientInfoExecute,
         AddRecipientInfoComplete,
         static_cast<void *>(context),
         &context->asyncWork);
+    if (status != napi_ok) {
+        return HandleAsyncWorkFailure(env, context, FreeAddRecInfoCtx, "create async work failed!");
+    }
     status = napi_queue_async_work(env, context->asyncWork);
     if (status != napi_ok) {
-        FreeAddRecInfoCtx(env, context);
-        NAPI_LOG_THROW(env, CF_ERR_NAPI, "queue async work failed!");
-        return false;
+        return HandleAsyncWorkFailure(env, context, FreeAddRecInfoCtx, "queue async work failed!");
     }
-    return true;
+    return context->promise;
 }
 
 napi_value NapiCertCmsGenerator::AddRecipientInfo(napi_env env, napi_callback_info info)
@@ -1066,10 +1070,7 @@ napi_value NapiCertCmsGenerator::AddRecipientInfo(napi_env env, napi_callback_in
         return nullptr;
     }
     context->recipientInfo = recInfo;
-    if (!SetupAddRecipientInfoAsync(env, context)) {
-        return nullptr;
-    }
-    return context->promise;
+    return SetupAddRecipientInfoAsync(env, context);
 }
 
 static void CmsGetEncryptedContentDataExecute(napi_env env, void *data)
@@ -1099,6 +1100,30 @@ static void CmsGetEncryptedContentDataComplete(napi_env env, napi_status status,
     FreeCmsGetEncryptedContentCtx(env, ctx);
 }
 
+static napi_value NewCmsGetEncryptedContentDataAsyncWork(napi_env env, CmsGetEncryptedContentCtx *ctx)
+{
+    napi_status ret = napi_create_async_work(
+        env, nullptr, CertGetResourceName(env, "getEncryptedContentData"),
+        [](napi_env env, void *data) {
+            CmsGetEncryptedContentDataExecute(env, data);
+            return;
+        },
+        [](napi_env env, napi_status status, void *data) {
+            CmsGetEncryptedContentDataComplete(env, status, data);
+            return;
+        },
+        static_cast<void *>(ctx),
+        &ctx->asyncWork);
+    if (ret != napi_ok) {
+        return HandleAsyncWorkFailure(env, ctx, FreeCmsGetEncryptedContentCtx, "create async work failed!");
+    }
+    ret = napi_queue_async_work(env, ctx->asyncWork);
+    if (ret != napi_ok) {
+        return HandleAsyncWorkFailure(env, ctx, FreeCmsGetEncryptedContentCtx, "queue async work failed!");
+    }
+    return ctx->promise;
+}
+
 napi_value NapiCertCmsGenerator::GetEncryptedContentData(napi_env env, napi_callback_info info)
 {
     napi_value thisVar = nullptr;
@@ -1123,21 +1148,12 @@ napi_value NapiCertCmsGenerator::GetEncryptedContentData(napi_env env, napi_call
         CfFree(ctx);
         return nullptr;
     }
-    napi_create_promise(env, &ctx->deferred, &ctx->promise);
-    napi_create_async_work(
-        env, nullptr, CertGetResourceName(env, "getEncryptedContentData"),
-        [](napi_env env, void *data) {
-            CmsGetEncryptedContentDataExecute(env, data);
-            return;
-        },
-        [](napi_env env, napi_status status, void *data) {
-            CmsGetEncryptedContentDataComplete(env, status, data);
-            return;
-        },
-        static_cast<void *>(ctx),
-        &ctx->asyncWork);
-    napi_queue_async_work(env, ctx->asyncWork);
-    return ctx->promise;
+    if (napi_create_promise(env, &ctx->deferred, &ctx->promise) != napi_ok) {
+        FreeCmsGetEncryptedContentCtx(env, ctx);
+        NAPI_LOG_THROW(env, CF_ERR_NAPI, "create promise failed!");
+        return nullptr;
+    }
+    return NewCmsGetEncryptedContentDataAsyncWork(env, ctx);
 }
 
 static napi_value NapiDoFinalSync(napi_env env, napi_callback_info info)
@@ -1160,8 +1176,7 @@ static napi_value NapiSetRecipientEncryptionAlgorithm(napi_env env, napi_callbac
     NapiCertCmsGenerator *cmsGenerator = nullptr;
     napi_status status = napi_unwrap(env, thisVar, reinterpret_cast<void **>(&cmsGenerator));
     if (status != napi_ok || cmsGenerator == nullptr) {
-        LOGE("cmsGenerator is nullptr!");
-        napi_throw(env, CertGenerateBusinessError(env, CF_ERR_NAPI, "napi_unwrap failed!"));
+        NAPI_LOG_THROW(env, CF_ERR_NAPI, "napi_unwrap failed!");
         return nullptr;
     }
     return cmsGenerator->SetRecipientEncryptionAlgorithm(env, info);
@@ -1174,8 +1189,7 @@ static napi_value NapiAddRecipientInfo(napi_env env, napi_callback_info info)
     NapiCertCmsGenerator *cmsGenerator = nullptr;
     napi_status status = napi_unwrap(env, thisVar, reinterpret_cast<void **>(&cmsGenerator));
     if (status != napi_ok || cmsGenerator == nullptr) {
-        LOGE("cmsGenerator is nullptr!");
-        napi_throw(env, CertGenerateBusinessError(env, CF_ERR_NAPI, "napi_unwrap failed!"));
+        NAPI_LOG_THROW(env, CF_ERR_NAPI, "napi_unwrap failed!");
         return nullptr;
     }
     return cmsGenerator->AddRecipientInfo(env, info);
@@ -1188,8 +1202,7 @@ static napi_value NapiGetEncryptedContentData(napi_env env, napi_callback_info i
     NapiCertCmsGenerator *cmsGenerator = nullptr;
     napi_status status = napi_unwrap(env, thisVar, reinterpret_cast<void **>(&cmsGenerator));
     if (status != napi_ok || cmsGenerator == nullptr) {
-        LOGE("cmsGenerator is nullptr!");
-        napi_throw(env, CertGenerateBusinessError(env, CF_ERR_NAPI, "napi_unwrap failed!"));
+        NAPI_LOG_THROW(env, CF_ERR_NAPI, "napi_unwrap failed!");
         return nullptr;
     }
     return cmsGenerator->GetEncryptedContentData(env, info);
@@ -1398,7 +1411,7 @@ static napi_value NewCmsSetRawDataAsyncWork(napi_env env, CmsParserCtx *ctx)
 {
     napi_value resourceName = nullptr;
     napi_create_string_utf8(env, "setRawData", NAPI_AUTO_LENGTH, &resourceName);
-    napi_create_async_work(
+    napi_status ret = napi_create_async_work(
         env, nullptr, resourceName,
         [](napi_env env, void *data) {
             CmsSetRawDataAsyncWorkProcess(env, data);
@@ -1410,14 +1423,20 @@ static napi_value NewCmsSetRawDataAsyncWork(napi_env env, CmsParserCtx *ctx)
         },
         static_cast<void *>(ctx),
         &ctx->asyncWork);
+    if (ret != napi_ok) {
+        return HandleAsyncWorkFailure(env, ctx, FreeCmsParserCtx, "create async work failed!");
+    }
 
-    napi_queue_async_work(env, ctx->asyncWork);
+    ret = napi_queue_async_work(env, ctx->asyncWork);
+    if (ret != napi_ok) {
+        return HandleAsyncWorkFailure(env, ctx, FreeCmsParserCtx, "queue async work failed!");
+    }
     return ctx->promise;
 }
 
 static bool BuildRawData(napi_env env, napi_value arg, CmsParserCtx *ctx)
 {
-    napi_valuetype valueType;
+    napi_valuetype valueType = napi_undefined;
     napi_typeof(env, arg, &valueType);
     if (valueType == napi_string) {
         ctx->rawData = CertGetBlobFromStringJSParams(env, arg);
@@ -1435,11 +1454,11 @@ static bool BuildRawData(napi_env env, napi_value arg, CmsParserCtx *ctx)
     return true;
 }
 
-static napi_value NewCmsVerifySignedDataAsyncWork(napi_env env, CmsParserCtx *ctx)
+static napi_value NewCmsVerifySignedDataAsyncWork(napi_env env, CmsParserCtx *ctx, HistogramScopeGuard &guard)
 {
     napi_value resourceName = nullptr;
     napi_create_string_utf8(env, "verifySignedData", NAPI_AUTO_LENGTH, &resourceName);
-    napi_create_async_work(
+    napi_status ret = napi_create_async_work(
         env, nullptr, resourceName,
         [](napi_env env, void *data) {
             CmsVerifySignedDataAsyncWorkProcess(env, data);
@@ -1451,8 +1470,16 @@ static napi_value NewCmsVerifySignedDataAsyncWork(napi_env env, CmsParserCtx *ct
         },
         static_cast<void *>(ctx),
         &ctx->asyncWork);
+    if (ret != napi_ok) {
+        guard.SetErrorCode(CF_ERR_NAPI);
+        return HandleAsyncWorkFailure(env, ctx, FreeCmsParserCtx, "create async work failed!");
+    }
 
-    napi_queue_async_work(env, ctx->asyncWork);
+    ret = napi_queue_async_work(env, ctx->asyncWork);
+    if (ret != napi_ok) {
+        guard.SetErrorCode(CF_ERR_NAPI);
+        return HandleAsyncWorkFailure(env, ctx, FreeCmsParserCtx, "queue async work failed!");
+    }
     return ctx->promise;
 }
 
@@ -1460,7 +1487,7 @@ static napi_value NewCmsGetContentDataAsyncWork(napi_env env, CmsParserCtx *ctx)
 {
     napi_value resourceName = nullptr;
     napi_create_string_utf8(env, "getContentData", NAPI_AUTO_LENGTH, &resourceName);
-    napi_create_async_work(
+    napi_status ret = napi_create_async_work(
         env, nullptr, resourceName,
         [](napi_env env, void *data) {
             CmsGetContentDataAsyncWorkProcess(env, data);
@@ -1472,8 +1499,14 @@ static napi_value NewCmsGetContentDataAsyncWork(napi_env env, CmsParserCtx *ctx)
         },
         static_cast<void *>(ctx),
         &ctx->asyncWork);
+    if (ret != napi_ok) {
+        return HandleAsyncWorkFailure(env, ctx, FreeCmsParserCtx, "create async work failed!");
+    }
 
-    napi_queue_async_work(env, ctx->asyncWork);
+    ret = napi_queue_async_work(env, ctx->asyncWork);
+    if (ret != napi_ok) {
+        return HandleAsyncWorkFailure(env, ctx, FreeCmsParserCtx, "queue async work failed!");
+    }
     return ctx->promise;
 }
 
@@ -1481,7 +1514,7 @@ static napi_value NewCmsGetCertsAsyncWork(napi_env env, CmsParserCtx *ctx)
 {
     napi_value resourceName = nullptr;
     napi_create_string_utf8(env, "getCerts", NAPI_AUTO_LENGTH, &resourceName);
-    napi_create_async_work(
+    napi_status ret = napi_create_async_work(
         env, nullptr, resourceName,
         [](napi_env env, void *data) {
             CmsGetCertsAsyncWorkProcess(env, data);
@@ -1493,8 +1526,14 @@ static napi_value NewCmsGetCertsAsyncWork(napi_env env, CmsParserCtx *ctx)
         },
         static_cast<void *>(ctx),
         &ctx->asyncWork);
+    if (ret != napi_ok) {
+        return HandleAsyncWorkFailure(env, ctx, FreeCmsParserCtx, "create async work failed!");
+    }
 
-    napi_queue_async_work(env, ctx->asyncWork);
+    ret = napi_queue_async_work(env, ctx->asyncWork);
+    if (ret != napi_ok) {
+        return HandleAsyncWorkFailure(env, ctx, FreeCmsParserCtx, "queue async work failed!");
+    }
     return ctx->promise;
 }
 
@@ -1502,7 +1541,7 @@ static napi_value NewCmsDecryptEnvelopedDataAsyncWork(napi_env env, CmsParserCtx
 {
     napi_value resourceName = nullptr;
     napi_create_string_utf8(env, "decryptEnvelopedData", NAPI_AUTO_LENGTH, &resourceName);
-    napi_create_async_work(
+    napi_status ret = napi_create_async_work(
         env, nullptr, resourceName,
         [](napi_env env, void *data) {
             CmsDecryptEnvelopedDataAsyncWorkProcess(env, data);
@@ -1514,7 +1553,13 @@ static napi_value NewCmsDecryptEnvelopedDataAsyncWork(napi_env env, CmsParserCtx
         },
         static_cast<void *>(ctx),
         &ctx->asyncWork);
-    napi_queue_async_work(env, ctx->asyncWork);
+    if (ret != napi_ok) {
+        return HandleAsyncWorkFailure(env, ctx, FreeCmsParserCtx, "create async work failed!");
+    }
+    ret = napi_queue_async_work(env, ctx->asyncWork);
+    if (ret != napi_ok) {
+        return HandleAsyncWorkFailure(env, ctx, FreeCmsParserCtx, "queue async work failed!");
+    }
     return ctx->promise;
 }
 
@@ -1531,22 +1576,19 @@ napi_value NapiCertCmsParser::SetRawData(napi_env env, napi_callback_info info)
     NapiCertCmsParser *napiCmsParser = nullptr;
     napi_status status = napi_unwrap(env, thisVar, reinterpret_cast<void **>(&napiCmsParser));
     if (status != napi_ok || napiCmsParser == nullptr) {
-        LOGE("failed to unwrap napi cms parser obj.");
-        napi_throw(env,
-            CertGenerateBusinessError(env, CF_ERR_PARAMETER_CHECK, "failed to unwrap napi cms parser obj."));
+        NAPI_LOG_THROW(env, CF_ERR_PARAMETER_CHECK, "failed to unwrap napi cms parser obj.");
         return nullptr;
     }
 
     HcfCmsParser *cmsParser = napiCmsParser->GetCertCmsParser();
     CmsParserCtx *ctx = static_cast<CmsParserCtx *>(CfMalloc(sizeof(CmsParserCtx), 0));
     if (ctx == nullptr) {
-        LOGE("create context fail.");
-        napi_throw(env, CertGenerateBusinessError(env, CF_ERR_MALLOC, "Failed to create a cmsParser class"));
+        NAPI_LOG_THROW(env, CF_ERR_MALLOC, "Failed to create a cmsParser class");
         return nullptr;
     }
     ctx->cmsParser = cmsParser;
     if (!BuildRawData(env, argv[PARAM0], ctx)) {
-        napi_throw(env, CertGenerateBusinessError(env, CF_ERR_PARAMETER_CHECK, "failed to build raw data."));
+        NAPI_LOG_THROW(env, CF_ERR_PARAMETER_CHECK, "failed to build raw data.");
         FreeCmsParserCtx(env, ctx);
         return nullptr;
     }
@@ -1565,7 +1607,11 @@ napi_value NapiCertCmsParser::SetRawData(napi_env env, napi_callback_info info)
         return nullptr;
     }
 
-    napi_create_promise(env, &ctx->deferred, &ctx->promise);
+    if (napi_create_promise(env, &ctx->deferred, &ctx->promise) != napi_ok) {
+        FreeCmsParserCtx(env, ctx);
+        NAPI_LOG_THROW(env, CF_ERR_NAPI, "create promise failed!");
+        return nullptr;
+    }
 
     return NewCmsSetRawDataAsyncWork(env, ctx);
 }
@@ -1600,7 +1646,7 @@ napi_value NapiCertCmsParser::GetContentType(napi_env env, napi_callback_info in
 
 static CfResult BuildVerifySignedDataOption(napi_env env, napi_value arg, CmsParserCtx *ctx)
 {
-    napi_valuetype type;
+    napi_valuetype type = napi_undefined;
     napi_typeof(env, arg, &type);
     if (type != napi_object) {
         LOGE("wrong argument type. expect object type. [Type]: %{public}d", type);
@@ -1617,6 +1663,32 @@ static CfResult BuildVerifySignedDataOption(napi_env env, napi_value arg, CmsPar
     return CF_SUCCESS;
 }
 
+static bool CreateCmsParserRefs(napi_env env, napi_value thisVar, napi_value params, CmsParserCtx *ctx,
+    HistogramScopeGuard &guard)
+{
+    if (napi_create_reference(env, thisVar, 1, &ctx->parserRef) != napi_ok) {
+        FreeCmsParserCtx(env, ctx);
+        guard.SetErrorCode(CF_ERR_NAPI);
+        NAPI_LOG_THROW(env, CF_ERR_NAPI, "create reference failed!");
+        return false;
+    }
+
+    if (napi_create_reference(env, params, 1, &ctx->certParamsRef) != napi_ok) {
+        FreeCmsParserCtx(env, ctx);
+        guard.SetErrorCode(CF_ERR_NAPI);
+        NAPI_LOG_THROW(env, CF_ERR_NAPI, "Create param ref failed");
+        return false;
+    }
+
+    if (napi_create_promise(env, &ctx->deferred, &ctx->promise) != napi_ok) {
+        FreeCmsParserCtx(env, ctx);
+        guard.SetErrorCode(CF_ERR_NAPI);
+        NAPI_LOG_THROW(env, CF_ERR_NAPI, "create promise failed!");
+        return false;
+    }
+    return true;
+}
+
 napi_value NapiCertCmsParser::VerifySignedData(napi_env env, napi_callback_info info)
 {
     HistogramScopeGuard guard(API_CERT_CMS_PARSER_VERIFY_SIGNED_DATA);
@@ -1631,48 +1703,37 @@ napi_value NapiCertCmsParser::VerifySignedData(napi_env env, napi_callback_info 
     NapiCertCmsParser *napiCmsParser = nullptr;
     napi_status status = napi_unwrap(env, thisVar, reinterpret_cast<void **>(&napiCmsParser));
     if (status != napi_ok || napiCmsParser == nullptr) {
-        LOGE("failed to unwrap napi cms parser obj.");
         guard.SetErrorCode(CF_ERR_PARAMETER_CHECK);
-        napi_throw(env,
-            CertGenerateBusinessError(env, CF_ERR_PARAMETER_CHECK, "failed to unwrap napi cms parser obj."));
+        NAPI_LOG_THROW(env, CF_ERR_PARAMETER_CHECK, "failed to unwrap napi cms parser obj.");
         return nullptr;
     }
 
     HcfCmsParser *cmsParser = napiCmsParser->GetCertCmsParser();
     CmsParserCtx *ctx = static_cast<CmsParserCtx *>(CfMalloc(sizeof(CmsParserCtx), 0));
     if (ctx == nullptr) {
-        LOGE("create context fail.");
         guard.SetErrorCode(CF_ERR_MALLOC);
-        napi_throw(env, CertGenerateBusinessError(env, CF_ERR_MALLOC, "Failed to create a cmsParser class"));
+        NAPI_LOG_THROW(env, CF_ERR_MALLOC, "Failed to create a cmsParser class");
         return nullptr;
     }
     ctx->cmsParser = cmsParser;
     CfResult res = BuildVerifySignedDataOption(env, argv[PARAM0], ctx);
     if (res != CF_SUCCESS) {
         guard.SetErrorCode(res);
-        napi_throw(env, CertGenerateBusinessError(env, res, "failed to build verify signed data."));
+        NAPI_LOG_THROW(env, res, "failed to build verify signed data.");
         FreeCmsParserCtx(env, ctx);
         return nullptr;
     }
 
-    if (napi_create_reference(env, thisVar, 1, &ctx->parserRef) != napi_ok) {
-        FreeCmsParserCtx(env, ctx);
-        guard.SetErrorCode(CF_ERR_NAPI);
-        NAPI_LOG_THROW(env, CF_ERR_NAPI, "create reference failed!");
+    if (!CreateCmsParserRefs(env, thisVar, argv[PARAM0], ctx, guard)) {
         return nullptr;
     }
 
-    if (napi_create_reference(env, argv[PARAM0], 1, &ctx->certParamsRef) != napi_ok) {
-        FreeCmsParserCtx(env, ctx);
-        guard.SetErrorCode(CF_ERR_NAPI);
-        NAPI_LOG_THROW(env, CF_ERR_NAPI, "Create param ref failed");
+    napi_value result = NewCmsVerifySignedDataAsyncWork(env, ctx, guard);
+    if (result == nullptr) {
         return nullptr;
     }
-
-    napi_create_promise(env, &ctx->deferred, &ctx->promise);
-
     guard.DisableScopeGuard();
-    return NewCmsVerifySignedDataAsyncWork(env, ctx);
+    return result;
 }
 
 napi_value NapiCertCmsParser::GetContentData(napi_env env, napi_callback_info info)
@@ -1682,17 +1743,14 @@ napi_value NapiCertCmsParser::GetContentData(napi_env env, napi_callback_info in
     NapiCertCmsParser *napiCmsParser = nullptr;
     napi_status status = napi_unwrap(env, thisVar, reinterpret_cast<void **>(&napiCmsParser));
     if (status != napi_ok || napiCmsParser == nullptr) {
-        LOGE("failed to unwrap napi cms parser obj.");
-        napi_throw(env,
-            CertGenerateBusinessError(env, CF_ERR_PARAMETER_CHECK, "failed to unwrap napi cms parser obj."));
+        NAPI_LOG_THROW(env, CF_ERR_PARAMETER_CHECK, "failed to unwrap napi cms parser obj.");
         return nullptr;
     }
 
     HcfCmsParser *cmsParser = napiCmsParser->GetCertCmsParser();
     CmsParserCtx *ctx = static_cast<CmsParserCtx *>(CfMalloc(sizeof(CmsParserCtx), 0));
     if (ctx == nullptr) {
-        LOGE("create context fail.");
-        napi_throw(env, CertGenerateBusinessError(env, CF_ERR_MALLOC, "Failed to create a cmsParser class"));
+        NAPI_LOG_THROW(env, CF_ERR_MALLOC, "Failed to create a cmsParser class");
         return nullptr;
     }
     ctx->cmsParser = cmsParser;
@@ -1703,7 +1761,11 @@ napi_value NapiCertCmsParser::GetContentData(napi_env env, napi_callback_info in
         return nullptr;
     }
 
-    napi_create_promise(env, &ctx->deferred, &ctx->promise);
+    if (napi_create_promise(env, &ctx->deferred, &ctx->promise) != napi_ok) {
+        FreeCmsParserCtx(env, ctx);
+        NAPI_LOG_THROW(env, CF_ERR_NAPI, "create promise failed!");
+        return nullptr;
+    }
 
     return NewCmsGetContentDataAsyncWork(env, ctx);
 }
@@ -1720,9 +1782,7 @@ napi_value NapiCertCmsParser::GetCerts(napi_env env, napi_callback_info info)
     NapiCertCmsParser *napiCmsParser = nullptr;
     napi_status status = napi_unwrap(env, thisVar, reinterpret_cast<void **>(&napiCmsParser));
     if (status != napi_ok || napiCmsParser == nullptr) {
-        LOGE("failed to unwrap napi cms parser obj.");
-        napi_throw(env,
-            CertGenerateBusinessError(env, CF_ERR_PARAMETER_CHECK, "failed to unwrap napi cms parser obj."));
+        NAPI_LOG_THROW(env, CF_ERR_PARAMETER_CHECK, "failed to unwrap napi cms parser obj.");
         return nullptr;
     }
     HcfCmsParser *cmsParser = napiCmsParser->GetCertCmsParser();
@@ -1737,8 +1797,7 @@ napi_value NapiCertCmsParser::GetCerts(napi_env env, napi_callback_info info)
     }
     CmsParserCtx *ctx = static_cast<CmsParserCtx *>(CfMalloc(sizeof(CmsParserCtx), 0));
     if (ctx == nullptr) {
-        LOGE("create context fail.");
-        napi_throw(env, CertGenerateBusinessError(env, CF_ERR_MALLOC, "Failed to create a cmsParser class"));
+        NAPI_LOG_THROW(env, CF_ERR_MALLOC, "Failed to create a cmsParser class");
         return nullptr;
     }
     ctx->cmsParser = cmsParser;
@@ -1750,7 +1809,11 @@ napi_value NapiCertCmsParser::GetCerts(napi_env env, napi_callback_info info)
         return nullptr;
     }
 
-    napi_create_promise(env, &ctx->deferred, &ctx->promise);
+    if (napi_create_promise(env, &ctx->deferred, &ctx->promise) != napi_ok) {
+        FreeCmsParserCtx(env, ctx);
+        NAPI_LOG_THROW(env, CF_ERR_NAPI, "create promise failed!");
+        return nullptr;
+    }
     return NewCmsGetCertsAsyncWork(env, ctx);
 }
 
@@ -1812,22 +1875,17 @@ napi_value NapiCertCmsParser::DecryptEnvelopedData(napi_env env, napi_callback_i
         return nullptr;
     }
 
-    if (napi_create_reference(env, thisVar, 1, &ctx->parserRef) != napi_ok) {
-        FreeCmsParserCtx(env, ctx);
-        guard.SetErrorCode(CF_ERR_PARAMETER_CHECK);
-        NAPI_LOG_THROW(env, CF_ERR_PARAMETER_CHECK, "create reference failed!");
+    if (!CreateCmsParserRefs(env, thisVar, argv[PARAM0], ctx, guard)) {
         return nullptr;
     }
 
-    if (napi_create_reference(env, argv[PARAM0], 1, &ctx->certParamsRef) != napi_ok) {
-        FreeCmsParserCtx(env, ctx);
+    napi_value result = NewCmsDecryptEnvelopedDataAsyncWork(env, ctx);
+    if (result == nullptr) {
         guard.SetErrorCode(CF_ERR_NAPI);
-        NAPI_LOG_THROW(env, CF_ERR_NAPI, "Create param ref failed");
         return nullptr;
     }
-    napi_create_promise(env, &ctx->deferred, &ctx->promise);
     guard.DisableScopeGuard();
-    return NewCmsDecryptEnvelopedDataAsyncWork(env, ctx);
+    return result;
 }
 
 static napi_value NapiSetRawData(napi_env env, napi_callback_info info)
